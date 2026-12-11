@@ -114,6 +114,9 @@ var REG_SOURCES_ = [
    something wrong; `flagIf` — that answer is (`code`: a problem, else a
    note); `skipIf` — that answer means the step is not done yet. */
 var REG_RV_FAULTS_ = { size: 'Wrong size', damage: 'Damaged', finish: 'Poor finish', parts: 'Parts missing', colour: 'Wrong colour', other: 'Other' };
+var REG_RV_PROD_ = { '': { k: 'production' }, cut: { k: 'production' }, edge: { k: 'production' }, drill: { k: 'production' },
+                     assemble: { k: 'production' }, finish: { k: 'production' }, wait: { k: 'production' },
+                     done: { k: 'jobdone', label: '11 · Production completed' } };
 var REG_RV_HOLDS_ = { payment: 'Payment not in', design: 'Design not final', material: 'Material missing', customer: 'Customer asked to wait', other: 'Other' };
 var REG_RV_SOURCES_ = [
   /* Frewoyni moves stages 7 and 10–13 on the board */
@@ -122,9 +125,18 @@ var REG_RV_SOURCES_ = [
             s11: { k: 'jobdone', label: '11 · Production completed' }, s12: { k: 'qc', ok: 'yes', label: '12 · QC released' },
             s13: { k: 'ready', label: '13 · Ready for delivery' } },
     flagIf: { col: 'signed', is: 'no', text: 'Moved on the board without the Job Card signed' } },
+  /* Yesak's old form (to 11 Dec 2026): started / in production / finished */
   { r: 'yesak-daily', f: 'y_start_list', k: 'production', job: 'job' },
-  { r: 'yesak-daily', f: 'y_jobs', k: 'production', job: 'job' },
   { r: 'yesak-daily', f: 'y_done_list', k: 'jobdone', job: 'job' },
+  /* his form from 11 Dec 2026 (the owner's list of eight): each RBT, carried
+     each day, says its stage — finished is stage 11; '' is an old row with
+     no stage, in production as it always was. Taken off the list: nothing. */
+  { r: 'yesak-daily', f: 'y_jobs', job: 'job', cust: 'cust', kBy: 'stage', kMap: REG_RV_PROD_ },
+  { r: 'yesak-daily', f: 'y_jobs_back', job: 'job', cust: 'cust', kBy: 'stage', kMap: REG_RV_PROD_ },
+  { r: 'yesak-daily', f: 'd_tm_list', job: 'job', kBy: 'ready',
+    kMap: { all: { k: 'ready', label: '13 · Ready for delivery' } },
+    flagIf: { col: 'qc', is: 'no', text: 'To be delivered tomorrow; Beti’s QC release not signed yet' } },
+  { r: 'yesak-daily', f: 'm_miss_list', k: 'matpending', job: 'job', what: 'what' },
   { r: 'yesak-daily', f: 'y_back_list', k: 'defect', job: 'job', what: 'why', whatMap: REG_RV_FAULTS_ },
   { r: 'beti-daily', f: 'q_checked_list', k: 'qc', job: 'job', ok: 'result', okMap: { pass: 'yes', small: 'yes', fail: 'no' },
     what: 'fault', whatMap: REG_RV_FAULTS_ },
@@ -388,7 +400,7 @@ function regEventsOf_(filing) {
       /* the step, by the answer in one column (Rovestone's lists) */
       var lab = '';
       if (s.kBy) {
-        var m = s.kMap[row[s.kBy]];
+        var m = s.kMap[blank_(row[s.kBy]) ? '' : row[s.kBy]];
         if (!m) return;
         e.k = m.k;
         if (m.ok) e.ok = m.ok;

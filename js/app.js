@@ -5835,8 +5835,10 @@
       });
     });
   }
+  /* a box the list fills in itself (`keep`) is not an answer */
   function carryAnswered(f, r) {
-    return !!r && f.cols.some(function (c, i) { return i > 0 && has(r[c.id]); });
+    var keep = (f.carry && f.carry.keep) || [];
+    return !!r && f.cols.some(function (c, i) { return i > 0 && keep.indexOf(c.id) === -1 && has(r[c.id]); });
   }
   /* what a carried row is known by: its job codes — or, with carry.text, the
      words themselves (a lead's name, 15 Oct 2026) */
@@ -5875,14 +5877,38 @@
      material-cost question) brings in only a job this list has never had an
      answer for: KK-67, "on hold" on 27 Oct, came back every other day
      because the cost question named it again. */
+  /* `keep` (11 Dec 2026, Yesak's RBTs: the owner's list asks each one's
+     customer and item every day): a carried row comes back with those boxes
+     as his last report said them — he gave them once, when the job was new.
+     CARRY_KEEP[list][code] = {col: words}, from the list itself and from the
+     lists it is carried from. */
+  var CARRY_KEEP = {};
+  function keepFrom(f, kept, rows, codeCol) {
+    (Array.isArray(rows) ? rows : []).forEach(function (r) {
+      if (!r) return;
+      carryKeys(f, r[codeCol]).forEach(function (k) {
+        f.carry.keep.forEach(function (col) {
+          if (has(r[col])) (kept[k] = kept[k] || {})[col] = r[col];
+        });
+      });
+    });
+  }
   function carryOpen(f, filings, day) {
     var c = f.carry, close = c.close || {}, open = [], first = f.cols[0].id, wait = c.wait, until = {}, seen = {};
+    var kept = c.keep ? (CARRY_KEEP[f.id] = {}) : null;
     (filings || []).filter(function (d) {
       return d.report === report.id && ymdOf(addis(d.at)) < day;
     }).sort(function (a, b) { return a.at - b.at; }).forEach(function (d) {
       var v = d.values || {}, named = [], shut = [], on = ymdOf(addis(d.at));
       var own = Array.isArray(v[f.id]) ? v[f.id] : [];
       own.forEach(function (r) { if (r) carryKeys(f, r[first]).forEach(function (k) { seen[k] = 1; }); });
+      if (kept) {
+        (c.from || []).forEach(function (src) {
+          var s = typeof src === 'string' ? { f: src.split('.')[0], col: src.split('.')[1] } : src;
+          if (s.col) keepFrom(f, kept, v[s.f], s.col);
+        });
+        keepFrom(f, kept, own, first);
+      }
       (c.from || []).forEach(function (src) {
         var ks = carryCodes(v, src, f);
         named = named.concat(src.fresh ? ks.filter(function (k) { return !seen[k]; }) : ks);
@@ -5918,7 +5944,12 @@
     }
     open.forEach(function (k) {
       var there = data.some(function (r) { return carryKeys(f, r[first]).indexOf(k) !== -1; });
-      if (!there) { var row = {}; row[first] = k; data.push(row); }
+      if (!there) {
+        var row = {}, was = (CARRY_KEEP[f.id] || {})[k] || {};
+        row[first] = k;
+        Object.keys(was).forEach(function (col) { row[col] = was[col]; });
+        data.push(row);
+      }
     });
   }
   /* read again each time the form is drawn: the draft it was drawn from

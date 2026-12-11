@@ -11,8 +11,8 @@
      · a quick rough fix (Wi-Fi and the mobile network, at most a minute old)
        is asked for beside the precise one, and the better of them wins;
      · the clock starts at the FIRST fix, not at the question: done at once
-       within 50 m (the office counts a place to 200 m), otherwise the best
-       one 2.5 seconds after the first within 200 m (see below);
+       within 50 m (the office counts a place to 500 m), otherwise the best
+       one 2.5 seconds after the first within 500 m (see below);
      · with no fix at all: 'denied' at once when it is refused, else 'slow'
        (or 'none' when the phone says it cannot find one) after 45 seconds.
    `onWait(seconds)` is told every few seconds while nothing usable has come,
@@ -22,7 +22,7 @@
    him 1 km away"). Yonas at 8:05 was placed 59 m from the office, but the
    phone was only sure to ±1,414 m — its first quick guess from the towers,
    before the GPS woke. 2.5 seconds later the page sent it and the office
-   refused it (it takes a place sure to 200 m); the same phone was sure to
+   refused it (it took a place sure to 200 m, 500 m from 11 Dec); the same phone was sure to
    13–28 m on other days. So the 2.5 seconds only start at a fix the office
    can use (`ok`); with only rough ones the phone keeps looking up to `poor`
    after the first, and only then is the rough one sent (and refused, with
@@ -32,7 +32,7 @@
   /* `ok`: the office's own limit (apps-script/Attend.js AT_ACC_M_); `near`:
      how far from the office still counts (AT_NEAR_M_); `back`: how far back
      a scan may count from (AT_BACK_MS_) */
-  var MS = Object.assign({ good: 50, ok: 200, after: 2500, poor: 30000, all: 45000, tick: 5000, near: 200, back: 600000 }, window.KLEVER_WHERE_MS || {});
+  var MS = Object.assign({ good: 50, ok: 500, after: 2500, poor: 30000, all: 45000, tick: 5000, near: 500, back: 600000 }, window.KLEVER_WHERE_MS || {});
 
   /* WHEN THE SCAN BEGAN (11 Nov 2026, the user: "their scan takes minutes to
      load, like 5 min, and it registers that time … make their time the time

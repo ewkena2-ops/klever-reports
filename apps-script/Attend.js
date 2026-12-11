@@ -98,8 +98,11 @@ function atOurs_(addr, wifi, ignored) {
    The office's spot is /attendspot/office, which the Chairman saves on his
    page standing at the office, or from a refused scan's place. A place is
    never used to save an address: on mobile data many phones share one. */
-var AT_NEAR_M_ = 200;
-var AT_ACC_M_ = 200;
+/* 500 m, not 200 (11 Dec 2026, the owner: "can we give more than 200 m,
+   like 500 m, so the scan works"): phones indoors are often sure of their
+   place only to a few hundred metres, and were refused at the door. */
+var AT_NEAR_M_ = 500;
+var AT_ACC_M_ = 500;
 /* {lat, lng, acc} from the phone, or null */
 function atLoc_(v) {
   if (!v || typeof v !== 'object') return null;
@@ -304,7 +307,9 @@ function attendTake_(row, poster, queued) {
 function attendFailWatch_() {
   var props = PropertiesService.getScriptProperties();
   var w = atWifiDoc_(), wifi = w.ips, spot = atSpot_();
-  var key = wifi.slice().sort().join(',') + (spot ? '|' + spot.lat + ',' + spot.lng : '');
+  /* the reach is in the key too: when it grows (200 → 500 m, 11 Dec 2026) the
+     last three days' scans refused as too far or too unsure are looked at again */
+  var key = wifi.slice().sort().join(',') + (spot ? '|' + spot.lat + ',' + spot.lng + '|' + AT_NEAR_M_ + '/' + AT_ACC_M_ : '');
   if ((!wifi.length && !spot) || prop_('ATTEND_WIFI_SEEN', '') === key) return { taken: 0 };
   var since = addDays_(todayAddis_(), -3), out = { taken: 0, left: 0 };
   var fails = fsQuery_('attendfail', [['day', 'GREATER_THAN_OR_EQUAL', since]], 'day');

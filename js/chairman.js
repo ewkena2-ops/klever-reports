@@ -1605,7 +1605,7 @@ import {
   }
   /* WHERE THE OFFICE IS (23 Oct 2026: the office WiFi had no internet and
      nobody could scan; the user: "mobile data, then you check the
-     location"). Off the WiFi a scan counts within 200 m of this place
+     location"). Off the WiFi a scan counts within 500 m of this place
      (Attend.js AT_NEAR_M_). He saves it standing at the office, or from a
      refused scan's place; the refused scans near it then count by
      themselves at their own time (attendFailWatch_). */

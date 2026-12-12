@@ -405,13 +405,16 @@
       if (!rowsOf(v[k.rows]).length) return NaN;
       return this.rowsMatch(k.rows, k.when).length;
     }
+    /* `list` as an array: several lists at once, as js/app.js */
     if (k.list) {
-      var lp = String(k.list).split('.'), lf = this.F[lp[0]];
-      if (!lf || !this.fieldShown(lf)) return '';
-      var words = [];
-      this.rowsMatch(lp[0], k.when).forEach(function (r) {
-        var w2 = String((r && r[lp[1]]) || '').trim();
-        if (w2 && words.indexOf(w2) === -1) words.push(w2);
+      var words = [], self = this;
+      [].concat(k.list).forEach(function (src) {
+        var lp = String(src).split('.'), lf = self.F[lp[0]];
+        if (!lf || !self.fieldShown(lf)) return;
+        self.rowsMatch(lp[0], k.when).forEach(function (r) {
+          var w2 = String((r && r[lp[1]]) || '').trim();
+          if (w2 && words.indexOf(w2) === -1) words.push(w2);
+        });
       });
       return words.join(', ');
     }

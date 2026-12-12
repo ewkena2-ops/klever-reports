@@ -621,6 +621,159 @@ function rvSiteCols(job) {
     {id:'when', en:'Expected to start, go on again or finish', am:'ይጀመራል፣ ይቀጥላል ወይም ያልቃል ተብሎ የሚጠበቅበት ቀን', t:'date', opt:1}
   ];
 }
+/* FREWOYNI'S OPERATIONS REPORT (12 Dec 2026, the owner, with Rovestone's
+   own "Operation" list: the day, every RBT, production and delivery,
+   design, the sites, materials, risks, the action plan, what management
+   must decide, tomorrow — with the job board, the payment to Klever and
+   new orders with Klever kept from her old form). Every RBT she runs comes
+   back each day (o_rbts_back) until it is handed over; she says its stage
+   and whether it is on time, and a late one its reason, who must act and
+   what. Every count, and every "which RBTs", is worked out from that list.
+   Declared here, before REPORTS: frewoyni-daily is in it. */
+const RV_OPS_STAGES = [
+  { v:'design',    en:'Design or measurement',                 am:'ዲዛይን ወይም ልኬት' },
+  { v:'material',  en:'Waiting for materials',                 am:'ዕቃ እየጠበቀ' },
+  { v:'prod',      en:'In production',                         am:'በምርት ላይ' },
+  { v:'qc',        en:'Quality check (QC)',                    am:'የጥራት ፍተሻ' },
+  { v:'ready',     en:'Ready for delivery',                    am:'ለማስረከብ ዝግጁ' },
+  { v:'delivered', en:'Delivered to the site today',           am:'ዛሬ ወደ ሥራ ቦታው ደርሷል' },
+  { v:'install',   en:'Under installation',                    am:'በመገጠም ላይ' },
+  { v:'installed', en:'Installed — ready for handover',        am:'ተገጥሟል — ለርክክብ ዝግጁ' },
+  { v:'done',      en:'Completed — handed over to the customer', am:'ተጠናቋል — ደንበኛው ተረክቧል' },
+  { v:'hold',      en:'On hold',                               am:'ቆሟል' }
+];
+/* still open: every stage but handed over (and taken off the list) */
+const RV_OPS_OPEN = ['design', 'material', 'prod', 'qc', 'ready', 'delivered', 'install', 'installed', 'hold'];
+const RV_OPS_TRACK = [
+  { v:'ok',     en:'On schedule',                         am:'በጊዜው ነው' },
+  { v:'risk',   en:'At risk — needs urgent follow-up',    am:'ሊዘገይ ይችላል — አስቸኳይ ክትትል ያስፈልገዋል' },
+  { v:'late',   en:'Delayed',                             am:'ዘግይቷል' },
+  { v:'urgent', en:'Delayed — needs urgent follow-up',    am:'ዘግይቷል — አስቸኳይ ክትትል ያስፈልገዋል' }
+];
+const RV_OPS_LATE = ['late', 'urgent'];
+const RV_OPS_HOT = ['risk', 'urgent'];
+/* a reason, a person and an action are asked of these */
+const RV_OPS_ODD = ['risk', 'late', 'urgent'];
+const RV_OPS_WHY = [
+  { v:'material',   en:'Materials missing or late',          am:'ዕቃ ጎድሏል ወይም ዘግይቷል' },
+  { v:'payment',    en:'Customer payment not in',            am:'የደንበኛው ክፍያ አልገባም' },
+  { v:'design',     en:'Design or measurement not final',    am:'ዲዛይኑ ወይም ልኬቱ አላለቀም' },
+  { v:'production', en:'Production behind',                  am:'ምርቱ ወደኋላ ቀርቷል' },
+  { v:'rework',     en:'Rework after QC',                    am:'ከጥራት ፍተሻ በኋላ ማስተካከያ' },
+  { v:'site',       en:'Site not ready',                     am:'የሥራ ቦታው ዝግጁ አይደለም' },
+  { v:'customer',   en:'The customer asked to wait or changed the work', am:'ደንበኛው እንድንጠብቅ ጠየቁ ወይም ሥራውን ቀየሩ' },
+  { v:'transport',  en:'No transport',                       am:'ትራንስፖርት የለም' },
+  { v:'people',     en:'Not enough workers',                 am:'በቂ ሠራተኛ የለም' },
+  { v:'klever',     en:'Waiting on Klever',                  am:'ክሌቨርን እየጠበቅን ነው' },
+  { v:'other',      en:'Other',                              am:'ሌላ' }
+];
+/* the same reasons as buttons over a box of words */
+const RV_OPS_WHY_PICKS = RV_OPS_WHY.filter(function (o) { return o.v !== 'other'; })
+  .map(function (o) { return { en:o.en, am:o.am }; });
+const RV_OPS_WHO = [
+  { v:'me',       en:'Me (operations)',                    am:'እኔ (ኦፕሬሽን)' },
+  { v:'yesak',    en:'Yesak (production)',                 am:'ይሳቅ (ምርት)' },
+  { v:'eyosias',  en:'Eyosias (purchasing)',               am:'ኢዮስያስ (ግዥ)' },
+  { v:'design',   en:'The designers',                      am:'ዲዛይነሮቹ' },
+  { v:'beti',     en:'Beti (quality control)',             am:'ቤቲ (የጥራት ቁጥጥር)' },
+  { v:'anbesu',   en:'Anbesu (delivery and installation)', am:'አንበሱ (ማስረከብና ተከላ)' },
+  { v:'rahel',    en:'Rahel (payments)',                   am:'ራሔል (ክፍያ)' },
+  { v:'sales',    en:'Marta or Fana (sales)',              am:'ማርታ ወይም ፋና (ሽያጭ)' },
+  { v:'kalkidan', en:'Kalkidan (General Manager)',         am:'ቃልኪዳን (ዋና ሥራ አስኪያጅ)' },
+  { v:'chairman', en:'The Chairman',                       am:'ሊቀመንበሩ' },
+  { v:'klever',   en:'Klever',                             am:'ክሌቨር' },
+  { v:'customer', en:'The customer',                       am:'ደንበኛው' },
+  { v:'other',    en:'Other',                              am:'ሌላ' }
+];
+const RV_OPS_FIX = [
+  { en:'Buy the materials',            am:'ዕቃውን መግዛት' },
+  { en:'Collect the payment',          am:'ክፍያውን መሰብሰብ' },
+  { en:'Finish the design',            am:'ዲዛይኑን መጨረስ' },
+  { en:'Overtime or more workers',     am:'ትርፍ ሰዓት ወይም ተጨማሪ ሠራተኛ' },
+  { en:'Do the rework',                am:'ማስተካከያውን መሥራት' },
+  { en:'Arrange transport',            am:'ትራንስፖርት ማዘጋጀት' },
+  { en:'Call the customer',            am:'ለደንበኛው መደወል' },
+  { en:'Get management approval',      am:'የማኔጅመንት ፈቃድ ማግኘት' }
+];
+/* Yesak's list too (RV_PROD_MATS) */
+const RV_OPS_MATS = [
+  { en:'MDF or board',   am:'ኤምዲኤፍ ወይም ቦርድ' },
+  { en:'Edge banding',   am:'ጠርዝ ማሰሪያ' },
+  { en:'Hinges',         am:'ማጠፊያዎች' },
+  { en:'Handles',        am:'መያዣዎች' },
+  { en:'Drawer slides',  am:'የመሳቢያ ተንሸራታቾች' },
+  { en:'Glue and screws', am:'ሙጫና ብሎኖች' },
+  { en:'Glass',          am:'መስታወት' },
+  { en:'Paint or lacquer', am:'ቀለም ወይም ላከር' }
+];
+const RV_OPS_DEPTS = [
+  { en:'Production (Yesak)',                am:'ምርት (ይሳቅ)' },
+  { en:'Purchasing (Eyosias)',              am:'ግዥ (ኢዮስያስ)' },
+  { en:'Design',                            am:'ዲዛይን' },
+  { en:'Quality control (Beti)',            am:'የጥራት ቁጥጥር (ቤቲ)' },
+  { en:'Delivery and installation (Anbesu)', am:'ማስረከብና ተከላ (አንበሱ)' },
+  { en:'Payments (Rahel)',                  am:'ክፍያ (ራሔል)' },
+  { en:'Sales (Marta, Fana)',               am:'ሽያጭ (ማርታ፣ ፋና)' },
+  { en:'The General Manager (Kalkidan)',    am:'ዋና ሥራ አስኪያጅ (ቃልኪዳን)' },
+  { en:'Klever',                            am:'ክሌቨር' }
+];
+const RV_OPS_PCT = ['10', '25', '50', '75', '90'].map(function (p) { return { v:p, en:p + '%', am:p + '%' }; });
+/* an RBT box (RV_JOB is declared after REPORTS); `opt` for "which RBT, if one" */
+function rvOpsJob(en, am, opt) {
+  return opt ? {id:'job', en:en, am:am, t:'text', opt:1, codeOk:1} : {id:'job', en:en, am:am, t:'text', must:1, codeOk:1};
+}
+/* one RBT's row; `job` is the RBT box (carried rows bring their own). A new
+   RBT gives its customer once; a carried one comes back with it (and its
+   date) as her last report said them. */
+function rvOpsCols(job, isNew) {
+  return [job,
+    Object.assign({id:'cust', en:'Customer', am:'ደንበኛ', t:'text'}, isNew ? { must:1 } : { opt:1 }),
+    {id:'stage', en:'Current stage', am:'ያለበት ደረጃ', t:'choice', must:1,
+      opts:isNew ? RV_OPS_STAGES : RV_OPS_STAGES.concat([
+        { v:'drop', en:'Take it off the list (cancelled or a wrong code)', am:'ከዝርዝሩ አውጣ (ተሰርዟል ወይም ኮዱ ተሳስቷል)' }])},
+    {id:'pct', en:'Installation progress', am:'ተከላው የደረሰበት', t:'choice', must:1, opts:RV_OPS_PCT, ifCol:'stage', ifIn:['install']},
+    {id:'due', en:'Expected completion or delivery date', am:'ይጠናቀቃል ወይም ይደርሳል ተብሎ የሚጠበቅበት ቀን', t:'date', must:1, ifCol:'stage', ifIn:RV_OPS_OPEN},
+    {id:'track', en:'On schedule?', am:'በጊዜው ነው?', t:'choice', must:1, opts:RV_OPS_TRACK, ifCol:'stage', ifIn:RV_OPS_OPEN},
+    {id:'why', en:'Delay reason', am:'የዘገየበት ምክንያት', t:'choice', must:1, opts:RV_OPS_WHY, ifCol:'track', ifIn:RV_OPS_ODD},
+    {id:'who', en:'Responsible person', am:'ኃላፊነቱ የማን ነው', t:'choice', must:1, opts:RV_OPS_WHO, ifCol:'track', ifIn:RV_OPS_ODD},
+    {id:'action', en:'Required action', am:'የሚያስፈልገው እርምጃ', t:'text', must:1, picks:RV_OPS_FIX, ifCol:'track', ifIn:RV_OPS_ODD}
+  ];
+}
+/* how many of her RBTs say so — the carried list and the new one */
+function rvOpsCount(when) {
+  return { plus:[{rows:'o_rbts_back', when:when}, {rows:'o_rbts', when:when}] };
+}
+const RV_OPS_RBTS = ['o_rbts_back.job', 'o_rbts.job'];
+/* one action on her plan; a carried one comes back with its RBT, person,
+   priority and date, and she says where it stands */
+function rvActCols(isNew) {
+  var need = isNew ? { must:1 } : { opt:1 };
+  return [
+    isNew ? {id:'issue', en:'Issue / required action', am:'ጉዳዩ / የሚያስፈልገው እርምጃ', t:'text', must:1, picks:RV_OPS_FIX}
+          : {id:'issue', en:'Issue / required action', am:'ጉዳዩ / የሚያስፈልገው እርምጃ', t:'text'},
+    rvOpsJob('Related RBT', 'የሚመለከተው RBT', true),
+    Object.assign({id:'who', en:'Responsible person or department', am:'ኃላፊነቱ የማን ነው (ሰው ወይም ክፍል)', t:'choice', opts:RV_OPS_WHO}, need),
+    Object.assign({id:'prio', en:'Priority', am:'ቅድሚያ', t:'choice', opts:[
+      { v:'high', en:'High',   am:'ከፍተኛ' },
+      { v:'mid',  en:'Medium', am:'መካከለኛ' },
+      { v:'low',  en:'Low',    am:'ዝቅተኛ' }
+    ]}, need),
+    Object.assign({id:'by', en:'Expected completion date', am:'ይጠናቀቃል ተብሎ የሚጠበቅበት ቀን', t:'date'}, need),
+    {id:'status', en:'Current status', am:'አሁን ያለበት ሁኔታ', t:'choice', must:1, opts:[
+      { v:'open',  en:'Not started', am:'አልተጀመረም' },
+      { v:'going', en:'In progress', am:'በሂደት ላይ' },
+      { v:'done',  en:'Done',        am:'ተጠናቋል' }
+    ].concat(isNew ? [] : [{ v:'drop', en:'Take it off the list', am:'ከዝርዝሩ አውጣ' }])}
+  ];
+}
+/* one material row: what (tap each), how much, for which RBT */
+function rvMatCols(en, am) {
+  return [
+    {id:'what', en:en, am:am, t:'text', must:1, many:1, picks:RV_OPS_MATS},
+    {id:'qty', en:'Quantity', am:'ብዛት', t:'text', opt:1},
+    rvOpsJob('For which RBT', 'ለየትኛው RBT', true)
+  ];
+}
 const COL_NEXT = [
   { en:'Send the quotation',        am:'ፕሮፎርማ መላክ' },
   { en:'Book the measurement',      am:'ልኬት መያዝ' },
@@ -8170,53 +8323,285 @@ const REPORTS = [
   ]
 },
 
-/* ---------------- Rovestone: one person reports, for now ----------------
-   Frewoyni, Rovestone's Operations Lead (4 Oct 2026). Drafted from the
-   Rovestone Internal Order Policy (what Rovestone sends Klever, what it pays)
-   and the questions every lead here answers; no letter sets fines for her,
-   so none are charged (noFine). */
+/* ---------------- Rovestone: Frewoyni, Operations Lead ----------------
+   Her daily report since 4 Oct 2026; no letter sets fines for her, so none
+   are charged (noFine). REWRITTEN 12 Dec 2026 to Rovestone's own
+   "Operation" list, sent by the owner — "Frewoyni's report, replace it":
+   1 the day · 2 every RBT · 3 production and delivery · 4 design · 5 sites
+   and installation · 6 materials · 7 challenges and risks · 8 the action
+   plan · 9 what management must decide · 10 tomorrow — and, kept from the
+   old form, 11 the job board, 12 the payment to Klever, 13 new orders with
+   Klever. Taps first; the RBT counts and every "which RBTs" are worked out
+   from her RBT list (RV_OPS_*, declared before REPORTS). Kept keys, as they
+   were: w_done, p_problem, p_chair, p_chair_what (now the decisions'
+   words, worked out), t_plan, b_moved / b_moved_list, m_klever, k_new /
+   k_new_list. Gone (old filings still read): the Sites lists (w_sites,
+   w_sites_back — her open sites come back into the RBT list), w_jobs,
+   w_people, k_waiting, k_quality, m_in, m_out. */
 {
   id:'frewoyni-daily', person:'frewoyni', cadence:'daily', dueTime:'17:30', noFine:1,
-  en:'Rovestone Daily Report', am:'የሮቭስቶን ዕለታዊ ሪፖርት',
+  en:'Rovestone Operations Daily Report', am:'የሮቭስቶን የኦፕሬሽን ዕለታዊ ሪፖርት',
   toEn:'Chairman', toAm:'ሊቀመንበር',
   dueEn:'5:30 PM every working day', dueAm:'በየሥራ ቀኑ ከቀኑ 11፡30 (5:30 PM)',
   penEn:'No fines — reporting only', penAm:'ቅጣት የለም — ሪፖርት ብቻ',
   derived:1,
   sections:[
-    /* LIGHT TOUCH, 11 Oct 2026 (the Chairman: "they are struggling so much
-       with the questions"). Frewoyni has not filed yet, so there is nothing
-       of hers to measure; the form was already short (seven answers on a
-       quiet day). What changed is what the other forms taught: the "what is
-       wrong / what are you waiting for / what should the Chairman decide"
-       boxes have the usual answers as buttons, with a box under them for the
-       job and the date. The morning brief reads every one of these as words,
-       as it did; every answer key is as it was. */
-    /* HER SITES (24 Oct 2026, RV_SITE_*): every site she named before comes
-       back each day, until it is handed over or taken off; a site new today
-       goes in the list under it */
-    { en:'Sites', am:'የሥራ ቦታዎች', fields:[
-      {id:'w_sites_back', en:'Your sites from earlier reports — where does each stand today?', am:'ባለፉት ሪፖርቶችዎ የጠቀሷቸው የሥራ ቦታዎች — እያንዳንዱ ዛሬ የት ደርሷል?', t:'table',
-        carry:{from:['w_sites.job'], shut:[{f:'w_sites', col:'job', when:{col:'state', in:['handed', 'drop']}}],
-               close:{col:'state', in:['handed', 'drop']}, days:30, parts:1, names:1, hideEmpty:1},
-        cols:rvSiteCols({id:'job', en:'Job code', am:'የሥራ ኮድ', t:'text'})},
-      {id:'w_sites', en:'A site not in the list above (add each one)', am:'ከላይ ባለው ዝርዝር ውስጥ የሌለ የሥራ ቦታ (እያንዳንዱን ይጨምሩ)', t:'table',
-        addEn:'Add a site', addAm:'የሥራ ቦታ ጨምር', opt:1,
-        cols:rvSiteCols({id:'job', en:'Job code (RBT …) or the customer', am:'የሥራ ኮድ (RBT …) ወይም ደንበኛው', t:'text', must:1, codeOk:1, nameOk:1})}
-    ]},
-    { en:'Today’s work', am:'የዛሬ ሥራ', fields:[
-      {id:'w_done', en:'What did Rovestone get done today?', am:'ሮቭስቶን ዛሬ ምን ሠራ?', t:'area', picks:SIS_DONE},
-      {id:'w_jobs', en:'Other open jobs, not on a site yet — where does each stand?', am:'ሌሎች ክፍት ሥራዎች (ገና ወደ ሥራ ቦታ ያልሄዱ) — እያንዳንዱ የት ደርሷል?', t:'table',
-        addEn:'Add a job', addAm:'ሥራ ጨምር', opt:1, cols:[
-          {id:'job', en:'Job or site', am:'ሥራ ወይም ቦታ', t:'text'},
-          {id:'stage', en:'Where it stands', am:'ያለበት ደረጃ', t:'text', picks:SIS_STAGE},
-          {id:'next', en:'Next step', am:'ቀጣይ እርምጃ', t:'text'},
-          {id:'due', en:'Due', am:'የሚያልቅበት', t:'text'}
+    { en:'1 · The day in short', am:'1 · የዕለቱ አጠቃላይ ማጠቃለያ', fields:[
+      {id:'w_done', en:'What were the main operational activities today?', am:'የዛሬዎቹ ዋና ዋና የሥራ እንቅስቃሴዎች ምን ነበሩ?', t:'area',
+        picks:[
+          { en:'Production went on as planned',      am:'ምርቱ በዕቅዱ መሠረት ቀጥሏል' },
+          { en:'RBTs were delivered',                am:'RBTዎች ደርሰዋል' },
+          { en:'Installation on site',               am:'በሥራ ቦታ ተከላ ተካሂዷል' },
+          { en:'Designs handed over to production',  am:'ዲዛይኖች ለምርት ተላልፈዋል' },
+          { en:'Materials came in',                  am:'ዕቃ ገብቷል' },
+          { en:'Met customers',                      am:'ከደንበኞች ጋር ተገናኘን' },
+          { en:'Followed up payments',               am:'ክፍያዎችን ተከታትለናል' }
         ]},
-      {id:'w_people', en:'How many people worked for Rovestone today?', am:'ዛሬ ለሮቭስቶን ስንት ሰው ሠራ?', t:'num', opt:1}
+      {id:'o_wins', en:'What were the major achievements today?', am:'የዛሬዎቹ ዋና ዋና ስኬቶች ምን ነበሩ?', t:'area', opt:1,
+        picks:[
+          { en:'Nothing special',                    am:'የተለየ ነገር የለም', nil:1 },
+          { en:'An RBT finished in production',      am:'RBT በምርት ተጠናቋል' },
+          { en:'An RBT delivered',                   am:'RBT ደርሷል' },
+          { en:'An installation handed over',        am:'ተከላ ተጠናቆ ተረክቧል' },
+          { en:'A design approved',                  am:'ዲዛይን ጸድቋል' },
+          { en:'A late RBT got back on schedule',    am:'የዘገየ RBT ወደ ጊዜው ተመልሷል' }
+        ]},
+      {id:'o_plan', en:'Are operations going according to the approved plan?', am:'ሥራው በጸደቀው ዕቅድ መሠረት እየሄደ ነው?', t:'choice', must:1, opts:[
+        { v:'on',     en:'On plan',          am:'በዕቅዱ መሠረት ነው' },
+        { v:'ahead',  en:'Ahead of plan',    am:'ከዕቅዱ ቀድሟል' },
+        { v:'behind', en:'A little behind',  am:'ትንሽ ወደኋላ ቀርቷል' },
+        { v:'far',    en:'Well behind',      am:'በጣም ወደኋላ ቀርቷል' }
+      ]},
+      {id:'o_plan_why', en:'Why is it behind? (Write which RBT in the box.)', am:'ለምን ወደኋላ ቀረ? (የትኛው RBT እንደሆነ በሳጥኑ ይጻፉ።)', t:'area',
+        picks:RV_OPS_WHY_PICKS, show:{f:'o_plan', when:'has', v:['behind', 'far']}}
+    ]},
+    /* the main priorities for tomorrow are asked once, in 10 (t_plan) */
+    { en:'2 · Project and RBT status', am:'2 · የፕሮጀክትና የRBT ሁኔታ', fields:[
+      {id:'o_rbts_back', en:'Your RBTs from earlier reports — where does each stand today?', am:'ባለፉት ሪፖርቶችዎ ያሉ RBTዎች — እያንዳንዱ ዛሬ የት ደርሷል?', t:'table',
+        carry:{from:['o_rbts.job', 'b_moved_list.job', 'w_sites.job', 'w_sites_back.job'],
+               shut:[{f:'o_rbts', col:'job', when:{col:'stage', in:['done']}},
+                     {f:'w_sites', col:'job', when:{col:'state', in:['handed', 'drop']}},
+                     {f:'w_sites_back', col:'job', when:{col:'state', in:['handed', 'drop']}}],
+               close:{col:'stage', in:['done', 'drop']}, days:30, parts:1, names:1, hideEmpty:1, keep:['cust', 'due']},
+        cols:rvOpsCols({id:'job', en:'RBT', am:'RBT', t:'text'}, false)},
+      {id:'o_new', en:'Is there an active RBT to add to your list?', am:'ወደ ዝርዝርዎ የሚጨመር በሥራ ላይ ያለ RBT አለ?', t:'yesno', yes:{en:'Yes — add it', am:'አዎ — ልጨምር'}, no:{en:'No — the list is complete', am:'የለም — ዝርዝሩ ሙሉ ነው'}},
+      {id:'o_rbts', en:'Each RBT to add', am:'የሚጨመር እያንዳንዱ RBT', t:'table', addEn:'Add an RBT', addAm:'RBT ጨምር',
+        show:{f:'o_new', when:'yes'}, cols:rvOpsCols(rvOpsJob('RBT number', 'የRBT ቁጥር'), true)},
+      {id:'n_active', en:'Total active RBTs', am:'በሥራ ላይ ያሉ RBTዎች በጠቅላላ', t:'num', auto:rvOpsCount({col:'stage', in:RV_OPS_OPEN})},
+      {id:'n_done', en:'RBTs completed today', am:'ዛሬ የተጠናቀቁ RBTዎች', t:'num', auto:rvOpsCount({col:'stage', is:'done'})},
+      {id:'n_prod', en:'RBTs in production', am:'በምርት ላይ ያሉ RBTዎች', t:'num', auto:rvOpsCount({col:'stage', is:'prod'})},
+      {id:'n_install', en:'RBTs under installation', am:'በመገጠም ላይ ያሉ RBTዎች', t:'num', auto:rvOpsCount({col:'stage', is:'install'})},
+      {id:'n_ready', en:'RBTs ready for delivery', am:'ለማስረከብ ዝግጁ RBTዎች', t:'num', auto:rvOpsCount({col:'stage', is:'ready'})},
+      {id:'n_delivered', en:'RBTs delivered today', am:'ዛሬ የደረሱ RBTዎች', t:'num', auto:rvOpsCount({col:'stage', is:'delivered'})},
+      {id:'n_late', en:'RBTs delayed', am:'የዘገዩ RBTዎች', t:'num',
+        auto:rvOpsCount([{col:'stage', in:RV_OPS_OPEN}, {col:'track', in:RV_OPS_LATE}])},
+      {id:'n_urgent', en:'RBTs needing urgent follow-up', am:'አስቸኳይ ክትትል የሚያስፈልጋቸው RBTዎች', t:'num',
+        auto:rvOpsCount([{col:'stage', in:RV_OPS_OPEN}, {col:'track', in:RV_OPS_HOT}])}
+    ]},
+    { en:'3 · Production and delivery', am:'3 · የምርትና የማስረከብ አፈጻጸም', fields:[
+      {id:'f_plan_m2', en:'Planned production output today (m²)', am:'ለዛሬ የታቀደው ምርት (ሜ²)', t:'num', must:1},
+      {id:'f_m2', en:'Actual production output today (m²)', am:'ዛሬ የተሠራው ምርት (ሜ²)', t:'num', must:1},
+      {id:'f_exp', en:'RBTs expected to be completed today', am:'ዛሬ ይጠናቀቃሉ ተብለው የተጠበቁ RBTዎች', t:'num', must:1},
+      {id:'f_done', en:'RBTs actually completed today', am:'ዛሬ በትክክል የተጠናቀቁ RBTዎች', t:'num', auto:{of:'n_done'}},
+      {id:'f_dlv_plan', en:'Deliveries planned for today', am:'ለዛሬ የታቀዱ ማስረከቢያዎች', t:'num', must:1},
+      {id:'f_dlv', en:'Deliveries made today', am:'ዛሬ የተደረጉ ማስረከቢያዎች', t:'num', auto:{of:'n_delivered'}},
+      {id:'f_tm', en:'Deliveries expected tomorrow', am:'ነገ የሚጠበቁ ማስረከቢያዎች', t:'text', auto:{list:['t_rbts.job'], when:{col:'goal', is:'deliver'}}},
+      {id:'f_late', en:'RBTs delayed (each one’s reason is in 2)', am:'የዘገዩ RBTዎች (የእያንዳንዱ ምክንያት በክፍል 2 አለ)', t:'text',
+        auto:{list:RV_OPS_RBTS, when:[{col:'stage', in:RV_OPS_OPEN}, {col:'track', in:RV_OPS_LATE}]}},
+      {id:'f_fix', en:'What is needed to meet the delivery schedule? (Write which RBT in the box.)', am:'የማስረከቢያ ጊዜውን ለማሟላት ምን ያስፈልጋል? (የትኛው RBT እንደሆነ በሳጥኑ ይጻፉ።)', t:'area', opt:1,
+        picks:[{ en:'Nothing — on schedule', am:'ምንም — በጊዜው ነው', nil:1 }].concat(RV_OPS_FIX)}
+    ]},
+    { en:'4 · Design and approvals', am:'4 · የዲዛይንና የፈቃድ ሁኔታ', fields:[
+      {id:'g_handed', en:'Were designs approved and handed over to production today?', am:'ዛሬ ጸድቀው ለምርት የተላለፉ ዲዛይኖች አሉ?', t:'yesno', yes:{en:'Handed over', am:'ተላልፈዋል'}, no:{en:'None today', am:'ዛሬ የለም'}},
+      {id:'g_handed_list', en:'Each design handed over', am:'የተላለፈ እያንዳንዱ ዲዛይን', t:'table', addEn:'Add an RBT', addAm:'RBT ጨምር',
+        show:{f:'g_handed', when:'yes'}, cols:[ rvOpsJob('RBT number', 'የRBT ቁጥር'),
+          {id:'cust', en:'Customer', am:'ደንበኛ', t:'text', opt:1}
+        ]},
+      {id:'g_wait', en:'Are designs waiting for management approval?', am:'የማኔጅመንት ፈቃድ የሚጠብቁ ዲዛይኖች አሉ?', t:'yesno', yes:{en:'Some are waiting', am:'የሚጠብቁ አሉ'}, no:{en:'None waiting', am:'የሚጠብቅ የለም'}},
+      {id:'g_wait_list', en:'Each design waiting for approval', am:'ፈቃድ የሚጠብቅ እያንዳንዱ ዲዛይን', t:'table', addEn:'Add an RBT', addAm:'RBT ጨምር',
+        show:{f:'g_wait', when:'yes'}, cols:[ rvOpsJob('RBT number', 'የRBT ቁጥር'),
+          {id:'cust', en:'Customer', am:'ደንበኛ', t:'text', opt:1},
+          {id:'since', en:'Waiting since', am:'ከመቼ ጀምሮ', t:'date', opt:1}
+        ]},
+      {id:'g_pend', en:'Are site measurements or design revisions still to be done?', am:'ገና ያልተደረጉ የቦታ ልኬቶች ወይም የዲዛይን ማሻሻያዎች አሉ?', t:'yesno', yes:{en:'Some are pending', am:'አሉ'}, no:{en:'Nothing pending', am:'የለም'}},
+      {id:'g_pend_list', en:'Each one pending', am:'ያልተደረገ እያንዳንዱ', t:'table', addEn:'Add an RBT', addAm:'RBT ጨምር',
+        show:{f:'g_pend', when:'yes'}, cols:[ rvOpsJob('RBT number', 'የRBT ቁጥር'),
+          {id:'what', en:'What is pending', am:'ያልተደረገው', t:'choice', must:1, opts:[
+            { v:'measure', en:'Site measurement', am:'የቦታ ልኬት' },
+            { v:'revise',  en:'Design revision',  am:'የዲዛይን ማሻሻያ' }
+          ]},
+          {id:'by', en:'Expected by', am:'የሚጠበቅበት ቀን', t:'date', opt:1}
+        ]},
+      {id:'g_issue', en:'Is a design problem holding up production or a delivery? (Write which RBT in the box.)', am:'ምርትን ወይም ማስረከብን የያዘ የዲዛይን ችግር አለ? (የትኛው RBT እንደሆነ በሳጥኑ ይጻፉ።)', t:'area', opt:1,
+        picks:[
+          { en:'Nothing',                             am:'ምንም', nil:1 },
+          { en:'The design is not final',             am:'ዲዛይኑ አላለቀም' },
+          { en:'The customer is changing the design', am:'ደንበኛው ዲዛይኑን እየቀየሩ ነው' },
+          { en:'A measurement was wrong',             am:'ልኬቱ ተሳስቷል' },
+          { en:'Drawings are late',                   am:'ንድፉ ዘግይቷል' },
+          { en:'Waiting for the customer to approve', am:'የደንበኛውን ፈቃድ እየጠበቅን ነው' }
+        ]}
+    ]},
+    { en:'5 · Sites and installation', am:'5 · የሥራ ቦታና ተከላ', fields:[
+      {id:'i_now', en:'RBTs under installation (progress and date are in 2)', am:'በመገጠም ላይ ያሉ RBTዎች (ሂደቱና ቀኑ በክፍል 2 አለ)', t:'text',
+        auto:{list:RV_OPS_RBTS, when:{col:'stage', is:'install'}}},
+      {id:'i_handover', en:'RBTs installed and ready for handover', am:'ተገጥመው ለርክክብ ዝግጁ የሆኑ RBTዎች', t:'text',
+        auto:{list:RV_OPS_RBTS, when:{col:'stage', is:'installed'}}},
+      {id:'i_issue', en:'Was there a site delay, rework or customer complaint today?', am:'ዛሬ በሥራ ቦታ መዘግየት፣ ማስተካከያ ወይም የደንበኛ ቅሬታ ነበር?', t:'yesno', yes:{en:'Yes, there was', am:'አዎ፣ ነበር'}, no:{en:'None', am:'አልነበረም'}},
+      {id:'i_issue_list', en:'Each one', am:'እያንዳንዱ', t:'table', addEn:'Add one', addAm:'ጨምር',
+        show:{f:'i_issue', when:'yes'}, cols:[ rvOpsJob('RBT number', 'የRBT ቁጥር'),
+          {id:'kind', en:'What kind', am:'ዓይነቱ', t:'choice', must:1, opts:[
+            { v:'delay',     en:'Site delay',          am:'የሥራ ቦታ መዘግየት' },
+            { v:'rework',    en:'Rework',              am:'ማስተካከያ' },
+            { v:'complaint', en:'Customer complaint',  am:'የደንበኛ ቅሬታ' },
+            { v:'quality',   en:'Quality problem',     am:'የጥራት ችግር' }
+          ]},
+          {id:'what', en:'What happened', am:'ምን ሆነ', t:'text', must:1, picks:[
+            { en:'Parts missing',          am:'ክፍሎች ጎድለዋል' },
+            { en:'Damaged',                am:'ተጎድቷል' },
+            { en:'Wrong size',             am:'የተሳሳተ መጠን' },
+            { en:'Poor finish',            am:'አጨራረሱ ደካማ ነው' },
+            { en:'Site not ready',         am:'ቦታው ዝግጁ አይደለም' },
+            { en:'Customer not available', am:'ደንበኛው አልተገኙም' }
+          ]},
+          {id:'action', en:'Action', am:'እርምጃ', t:'text', opt:1, picks:RV_OPS_FIX},
+          {id:'urgent', en:'Needs urgent follow-up', am:'አስቸኳይ ክትትል ያስፈልገዋል', t:'yesno', must:1, yes:{en:'Urgent', am:'አስቸኳይ ነው'}, no:{en:'Not urgent', am:'አስቸኳይ አይደለም'}}
+        ]},
+      {id:'i_urgent', en:'Urgent site issues', am:'አስቸኳይ የሥራ ቦታ ጉዳዮች', t:'text', auto:{list:'i_issue_list.job', when:{col:'urgent', is:'yes'}}},
+      {id:'i_need', en:'What do the sites need — materials, workers or transport? (Write which RBT in the box.)', am:'የሥራ ቦታዎቹ ምን ያስፈልጋቸዋል — ዕቃ፣ ሠራተኛ ወይም ትራንስፖርት? (የትኛው RBT እንደሆነ በሳጥኑ ይጻፉ።)', t:'area', opt:1,
+        picks:[
+          { en:'Nothing more',        am:'ተጨማሪ ነገር የለም', nil:1 },
+          { en:'Materials or parts',  am:'ዕቃ ወይም ክፍሎች' },
+          { en:'More installers',     am:'ተጨማሪ ገጣሚዎች' },
+          { en:'Transport',           am:'ትራንስፖርት' },
+          { en:'Tools',               am:'መሣሪያዎች' }
+        ]}
+    ]},
+    { en:'6 · Materials and purchasing', am:'6 · ዕቃና ግዥ', fields:[
+      {id:'m_stock', en:'Critical materials in stock today (tap each one there is enough of)', am:'ዛሬ በመጋዘን ያሉ ዋና ዋና ዕቃዎች (በቂ ያሉትን እያንዳንዱን ይንኩ)', t:'area', opt:1, picks:RV_OPS_MATS},
+      {id:'m_got', en:'Did materials come in today?', am:'ዛሬ ዕቃ ገብቷል?', t:'yesno', yes:{en:'Materials came in', am:'ዕቃ ገብቷል'}, no:{en:'Nothing came in', am:'ምንም አልገባም'}},
+      {id:'m_got_list', en:'Each material that came in', am:'የገባ እያንዳንዱ ዕቃ', t:'table', addEn:'Add a material', addAm:'ዕቃ ጨምር',
+        show:{f:'m_got', when:'yes'}, cols:rvMatCols('What came in (tap each one)', 'የገባው (እያንዳንዱን ይንኩ)')},
+      {id:'m_issued', en:'Were materials issued to production today?', am:'ዛሬ ለምርት ዕቃ ወጥቷል?', t:'yesno', yes:{en:'Issued', am:'ወጥቷል'}, no:{en:'None issued', am:'ምንም አልወጣም'}},
+      {id:'m_issued_list', en:'Each material issued', am:'የወጣ እያንዳንዱ ዕቃ', t:'table', addEn:'Add a material', addAm:'ዕቃ ጨምር',
+        show:{f:'m_issued', when:'yes'}, cols:rvMatCols('What was issued (tap each one)', 'የወጣው (እያንዳንዱን ይንኩ)')},
+      {id:'m_tm', en:'Materials needed for tomorrow’s production (tap each one)', am:'ለነገ ምርት የሚያስፈልጉ ዕቃዎች (እያንዳንዱን ይንኩ)', t:'area', opt:1,
+        picks:[{ en:'Nothing more', am:'ተጨማሪ ነገር የለም', nil:1 }].concat(RV_OPS_MATS)},
+      {id:'m_short', en:'Is any material out of stock or short?', am:'ያለቀ ወይም ያልበቃ ዕቃ አለ?', t:'yesno', yes:{en:'Some are short', am:'ያነሱ አሉ'}, no:{en:'Nothing short', am:'ያነሰ የለም'}},
+      {id:'m_short_list', en:'Each material short', am:'ያነሰ እያንዳንዱ ዕቃ', t:'table', addEn:'Add a material', addAm:'ዕቃ ጨምር',
+        show:{f:'m_short', when:'yes'}, cols:[
+          {id:'what', en:'What is short (tap each one)', am:'ያነሰው (እያንዳንዱን ይንኩ)', t:'text', must:1, many:1, picks:RV_OPS_MATS},
+          rvOpsJob('For which RBT', 'ለየትኛው RBT', true),
+          {id:'qty', en:'Quantity needed', am:'የሚያስፈልገው መጠን', t:'text', opt:1},
+          {id:'req', en:'Purchase request', am:'የግዥ ጥያቄ', t:'choice', must:1, opts:[
+            { v:'none',    en:'Not raised yet',                 am:'ገና አልቀረበም' },
+            { v:'pending', en:'Raised — waiting for approval',  am:'ቀርቧል — ፈቃድ እየጠበቀ ነው' },
+            { v:'ordered', en:'Approved — ordered',             am:'ጸድቋል — ታዝዟል' }
+          ]},
+          {id:'comes', en:'Expected to arrive', am:'ይደርሳል ተብሎ የሚጠበቅበት ቀን', t:'date', opt:1},
+          {id:'effect', en:'What it does to the work', am:'በሥራው ላይ ያለው ተጽዕኖ', t:'choice', must:1, opts:[
+            { v:'stops', en:'Production has stopped',    am:'ምርቱ ቆሟል' },
+            { v:'slows', en:'Production is slowed',      am:'ምርቱ ዘግይቷል' },
+            { v:'late',  en:'A delivery will be late',   am:'ማስረከቡ ይዘገያል' },
+            { v:'none',  en:'No effect yet',             am:'እስካሁን ተጽዕኖ የለውም' }
+          ]}
+        ]},
+      {id:'m_pending', en:'Purchase requests waiting for approval', am:'ፈቃድ የሚጠብቁ የግዥ ጥያቄዎች', t:'num', auto:{rows:'m_short_list', when:{col:'req', is:'pending'}}},
+      {id:'m_hit', en:'RBTs held up by materials', am:'በዕቃ ምክንያት የተያዙ RBTዎች', t:'text', auto:{list:'m_short_list.job', when:{col:'effect', in:['stops', 'slows', 'late']}}}
+    ]},
+    { en:'7 · Challenges and risks', am:'7 · የሥራ ተግዳሮቶችና ስጋቶች', fields:[
+      {id:'p_problem', en:'What were the main challenges today? (Write which RBT in the box.)', am:'የዛሬዎቹ ዋና ዋና ተግዳሮቶች ምን ነበሩ? (የትኛው RBT እንደሆነ በሳጥኑ ይጻፉ።)', t:'area',
+        picks:[{ en:'Nothing went wrong', am:'ምንም ችግር አልነበረም', nil:1 }].concat(RV_OPS_WHY_PICKS)},
+      {id:'c_risk', en:'Projects at risk of missing their deadline', am:'የጊዜ ገደባቸውን ሊያልፉ የሚችሉ ፕሮጀክቶች', t:'text',
+        auto:{list:RV_OPS_RBTS, when:[{col:'stage', in:RV_OPS_OPEN}, {col:'track', in:RV_OPS_ODD}]}},
+      {id:'c_limits', en:'What held the work back today — money, materials, workers or transport? (tap each one)', am:'ዛሬ ሥራውን የያዘው ምንድን ነው — ገንዘብ፣ ዕቃ፣ ሠራተኛ ወይስ ትራንስፖርት? (እያንዳንዱን ይንኩ)', t:'area', opt:1,
+        picks:[
+          { en:'Nothing',    am:'ምንም', nil:1 },
+          { en:'Money',      am:'ገንዘብ' },
+          { en:'Materials',  am:'ዕቃ' },
+          { en:'Workers',    am:'ሠራተኛ' },
+          { en:'Transport',  am:'ትራንስፖርት' }
+        ]},
+      {id:'c_quality', en:'Customer complaints or quality problems today (from 5)', am:'የዛሬ የደንበኛ ቅሬታዎችና የጥራት ችግሮች (ከክፍል 5)', t:'text',
+        auto:{list:['i_issue_list.job'], when:{col:'kind', in:['complaint', 'quality', 'rework']}}},
+      {id:'c_impact', en:'What did today’s problems do to the work?', am:'የዛሬዎቹ ችግሮች በሥራው ላይ ምን አደረሱ?', t:'choice', must:1, opts:[
+        { v:'none', en:'No real effect',            am:'ብዙም ተጽዕኖ የለውም' },
+        { v:'slow', en:'Work slowed down',          am:'ሥራው ቀዝቅዟል' },
+        { v:'late', en:'Deliveries will be late',   am:'ማስረከቢያዎች ይዘገያሉ' },
+        { v:'stop', en:'Work stopped',              am:'ሥራው ቆሟል' }
+      ]}
+    ]},
+    /* the corrective actions and who does them: each comes back each day
+       until it is done (carried by its own words, carry.text) */
+    { en:'8 · Action plan and follow-up', am:'8 · የድርጊት ዕቅድና ክትትል', fields:[
+      {id:'a_back', en:'Open actions from earlier reports — where does each stand?', am:'ከባለፉት ሪፖርቶች ያልተዘጉ እርምጃዎች — እያንዳንዱ የት ደርሷል?', t:'table',
+        carry:{from:['a_new.issue'], shut:[{f:'a_new', col:'issue', when:{col:'status', in:['done']}}],
+               close:{col:'status', in:['done', 'drop']}, days:30, text:1, hideEmpty:1, keep:['job', 'who', 'prio', 'by']},
+        cols:rvActCols(false)},
+      {id:'a_any', en:'Is there a new issue or action to follow up?', am:'የሚከታተሉት አዲስ ጉዳይ ወይም እርምጃ አለ?', t:'yesno', yes:{en:'Yes — add it', am:'አዎ — ልጨምር'}, no:{en:'Nothing new', am:'አዲስ የለም'}},
+      {id:'a_new', en:'Each new issue and its action', am:'እያንዳንዱ አዲስ ጉዳይና እርምጃው', t:'table', addEn:'Add an action', addAm:'እርምጃ ጨምር',
+        show:{f:'a_any', when:'yes'}, cols:rvActCols(true)},
+      {id:'a_open', en:'Actions still open', am:'ገና ያልተዘጉ እርምጃዎች', t:'num',
+        auto:{plus:[{rows:'a_back', when:{col:'status', in:['open', 'going']}}, {rows:'a_new', when:{col:'status', in:['open', 'going']}}]}},
+      {id:'a_high', en:'Of them, high priority', am:'ከእነዚህ ከፍተኛ ቅድሚያ ያላቸው', t:'num',
+        auto:{plus:[{rows:'a_back', when:[{col:'status', in:['open', 'going']}, {col:'prio', is:'high'}]},
+                    {rows:'a_new', when:[{col:'status', in:['open', 'going']}, {col:'prio', is:'high'}]}]}}
+    ]},
+    { en:'9 · What management must decide', am:'9 · ከማኔጅመንት የሚፈለገው ውሳኔና ድጋፍ', fields:[
+      {id:'p_chair', en:'Do you need a decision, an approval or support from management?', am:'ከማኔጅመንት ውሳኔ፣ ፈቃድ ወይም ድጋፍ ያስፈልግዎታል?', t:'yesno', yes:{en:'I need one', am:'ያስፈልገኛል'}, no:{en:'Nothing needed', am:'አያስፈልገኝም'}},
+      {id:'p_chair_list', en:'Each decision or support needed', am:'የሚያስፈልገው እያንዳንዱ ውሳኔ ወይም ድጋፍ', t:'table', addEn:'Add one', addAm:'ጨምር',
+        show:{f:'p_chair', when:'yes'}, cols:[
+          {id:'kind', en:'What kind', am:'ዓይነቱ', t:'choice', must:1, opts:[
+            { v:'approve',   en:'A decision or an approval',  am:'ውሳኔ ወይም ፈቃድ' },
+            { v:'money',     en:'Budget or a payment',        am:'በጀት ወይም ክፍያ' },
+            { v:'buy',       en:'An urgent material purchase', am:'አስቸኳይ የዕቃ ግዥ' },
+            { v:'transport', en:'Transport',                  am:'ትራንስፖርት' },
+            { v:'people',    en:'Workers',                    am:'ሠራተኛ' },
+            { v:'customer',  en:'A customer decision',        am:'የደንበኛ ውሳኔ' },
+            { v:'other',     en:'Other',                      am:'ሌላ' }
+          ]},
+          {id:'what', en:'What exactly', am:'በትክክል ምን', t:'text', must:1},
+          rvOpsJob('Related RBT', 'የሚመለከተው RBT', true),
+          {id:'amount', en:'Amount (Birr)', am:'መጠን (ብር)', t:'money', opt:1},
+          {id:'by', en:'Decision needed by', am:'ውሳኔው የሚያስፈልግበት ቀን', t:'date', must:1}
+        ]},
+      /* the words the morning brief reads as "what should be decided" */
+      {id:'p_chair_what', en:'What should be decided', am:'ምን ይወሰን', t:'text', auto:{list:'p_chair_list.what'}}
+    ]},
+    { en:'10 · Plan for tomorrow', am:'10 · የነገ ዕቅድ', fields:[
+      {id:'t_plan', en:'Main operational priorities for tomorrow (write which RBT in the box)', am:'የነገ ዋና ዋና የሥራ ቅድሚያዎች (የትኛው RBT እንደሆነ በሳጥኑ ይጻፉ)', t:'area',
+        picks:[
+          { en:'Finish an RBT in production',  am:'RBT በምርት ማጠናቀቅ' },
+          { en:'Deliver an RBT',               am:'RBT ማስረከብ' },
+          { en:'Install or hand over an RBT',  am:'RBT መግጠም ወይም ማስረከብ' },
+          { en:'Clear a delay',                am:'መዘግየትን መፍታት' },
+          { en:'Get the missing materials',    am:'የጎደሉትን ዕቃዎች ማስመጣት' },
+          { en:'Get a design approved',        am:'ዲዛይን ማስጸደቅ' },
+          { en:'Collect a payment',            am:'ክፍያ መሰብሰብ' }
+        ]},
+      {id:'t_rbts', en:'RBTs planned for tomorrow (add each one)', am:'ለነገ የታቀዱ RBTዎች (እያንዳንዱን ይጨምሩ)', t:'table', addEn:'Add an RBT', addAm:'RBT ጨምር', opt:1,
+        cols:[ rvOpsJob('RBT number', 'የRBT ቁጥር'),
+          {id:'goal', en:'Tomorrow', am:'ነገ', t:'choice', must:1, opts:[
+            { v:'prod',     en:'Finish production',          am:'ምርቱን ማጠናቀቅ' },
+            { v:'deliver',  en:'Deliver',                    am:'ማስረከብ' },
+            { v:'install',  en:'Install',                    am:'መግጠም' },
+            { v:'handover', en:'Hand over to the customer',  am:'ለደንበኛው ማስረከብ' },
+            { v:'design',   en:'Measure or design',          am:'ልኬት ወይም ዲዛይን' },
+            { v:'other',    en:'Other work',                 am:'ሌላ ሥራ' }
+          ]}
+        ]},
+      {id:'t_finish', en:'Expected production completion', am:'ምርታቸው ይጠናቀቃል ተብለው የሚጠበቁ RBTዎች', t:'text', auto:{list:'t_rbts.job', when:{col:'goal', is:'prod'}}},
+      {id:'t_deliver', en:'Expected deliveries', am:'የሚጠበቁ ማስረከቢያዎች', t:'text', auto:{list:'t_rbts.job', when:{col:'goal', is:'deliver'}}},
+      {id:'t_install', en:'Installation and handover target', am:'የተከላና የርክክብ ዕቅድ', t:'text', auto:{list:'t_rbts.job', when:{col:'goal', in:['install', 'handover']}}},
+      {id:'t_mats', en:'Critical materials to be received tomorrow (tap each one)', am:'ነገ የሚጠበቁ ዋና ዋና ዕቃዎች (እያንዳንዱን ይንኩ)', t:'area', opt:1,
+        picks:[{ en:'None expected', am:'የሚጠበቅ የለም', nil:1 }].concat(RV_OPS_MATS)},
+      {id:'t_issues', en:'Issues to be resolved (from 8)', am:'የሚፈቱ ጉዳዮች (ከክፍል 8)', t:'text',
+        auto:{list:['a_back.issue', 'a_new.issue'], when:{col:'status', in:['open', 'going']}}},
+      {id:'t_follow', en:'Which departments must you follow up with tomorrow? (tap each one)', am:'ነገ የትኞቹን ክፍሎች መከታተል አለብዎት? (እያንዳንዱን ይንኩ)', t:'area', opt:1, picks:RV_OPS_DEPTS}
     ]},
     /* the stages she moves on Rovestone's Job Card (Form JC-01) — added 19
-       Oct 2026 with Rovestone's other people; every earlier key unchanged */
-    { en:'The job board (stages 7, 10–13)', am:'የሥራ ሰሌዳ (ደረጃ 7፣ 10–13)', fields:[
+       Oct 2026 with Rovestone's other people; kept as it was */
+    { en:'11 · The job board (stages 7, 10–13)', am:'11 · የሥራ ሰሌዳ (ደረጃ 7፣ 10–13)', fields:[
       {id:'b_moved', en:'Did you move a job on the board today?', am:'ዛሬ በሰሌዳው ላይ ሥራ አሸጋግረዋል?', t:'yesno', yes:{en:'Jobs moved', am:'ሥራዎች ተሸጋግረዋል'}, no:{en:'No job moved', am:'የተሸጋገረ ሥራ የለም'}},
       {id:'b_moved_list', en:'Each job moved', am:'የተሸጋገረ እያንዳንዱ ሥራ', t:'table', addEn:'Add a job', addAm:'ሥራ ጨምር',
         show:{f:'b_moved', when:'yes'}, cols:[
@@ -8233,7 +8618,10 @@ const REPORTS = [
           {id:'signed', en:'Approved and signed on the card', am:'በካርዱ ላይ ጸድቆ ተፈርሟል', t:'yesno', yes:{en:'Signed', am:'ተፈርሟል'}, no:{en:'Not signed', am:'አልተፈረመም'}}
         ]}
     ]},
-    { en:'Orders with Klever', am:'ከክሌቨር ጋር ያሉ ትዕዛዞች', fields:[
+    { en:'12 · Paid to Klever', am:'12 · ለክሌቨር የተከፈለ', fields:[
+      {id:'m_klever', en:'How much did Rovestone pay Klever today? (0 if nothing)', am:'ሮቭስቶን ዛሬ ለክሌቨር ስንት ብር ከፈለ? (ካልተከፈለ 0)', t:'money'}
+    ]},
+    { en:'13 · New orders with Klever', am:'13 · ለክሌቨር የተሰጡ አዲስ ትዕዛዞች', fields:[
       {id:'k_new', en:'Did Rovestone send Klever a new order request today?', am:'ሮቭስቶን ዛሬ ለክሌቨር አዲስ የትዕዛዝ ጥያቄ ልኳል?', t:'yesno', yes:{en:'A new order was sent', am:'አዲስ ትዕዛዝ ተልኳል'}, no:{en:'No new order', am:'አዲስ ትዕዛዝ የለም'}},
       {id:'k_new_list', en:'Which orders?', am:'የትኞቹ ትዕዛዞች?', t:'table', addEn:'Add an order', addAm:'ትዕዛዝ ጨምር',
         show:{f:'k_new', when:'yes'}, cols:[
@@ -8242,57 +8630,7 @@ const REPORTS = [
           {id:'need', en:'Needed by', am:'የሚፈለግበት ቀን', t:'text'},
           {id:'site', en:'Delivery site', am:'የማስረከቢያ ቦታ', t:'text'},
           {id:'drawings', en:'Drawings ready, or a Klever designer needed?', am:'ንድፍ ዝግጁ ነው ወይስ የክሌቨር ዲዛይነር ያስፈልጋል?', t:'text'}
-        ]},
-      /* read by the morning brief beside every other "waiting on" answer */
-      {id:'k_waiting', en:'Is Rovestone waiting on anything from Klever? (Write what and since when in the box.)', am:'ሮቭስቶን ከክሌቨር የሚጠብቀው ነገር አለ? (ምን እንደሆነና ከመቼ ጀምሮ በሳጥኑ ይጻፉ።)', t:'area', opt:1,
-        picks:[
-          { en:'Nothing',                              am:'ምንም', nil:1 },
-          { en:'Drawings or a design',                 am:'ንድፍ ወይም ዲዛይን' },
-          { en:'A price or a proforma',                am:'ዋጋ ወይም ፕሮፎርማ' },
-          { en:'A delivery',                           am:'ዕቃ እንዲደርስ' },
-          { en:'An installation',                      am:'ተከላ' },
-          { en:'A repair or a correction',             am:'ጥገና ወይም ማስተካከያ' }
-        ]},
-      {id:'k_quality', en:'Was there any problem with work Klever delivered?', am:'ክሌቨር ባስረከበው ሥራ ላይ ችግር ነበር?', t:'yesno', yes:{en:'There was a problem', am:'ችግር ነበር'}, no:{en:'No problem', am:'ችግር አልነበረም'}},
-      {id:'k_quality_what', en:'What was wrong? Has Klever been told? (Write the job in the box.)', am:'ችግሩ ምን ነበር? ለክሌቨር ተነግሯል? (ሥራውን በሳጥኑ ይጻፉ።)', t:'area',
-        picks:[
-          { en:'It came late',                         am:'ዘግይቶ ደረሰ' },
-          { en:'Wrong size',                           am:'የተሳሳተ መጠን' },
-          { en:'Damaged',                              am:'ተጎድቷል' },
-          { en:'Poor finish',                          am:'አጨራረሱ ደካማ ነው' },
-          { en:'Parts missing',                        am:'ክፍሎች ጎድለዋል' },
-          { en:'Klever has been told',                 am:'ለክሌቨር ተነግሯል' },
-          { en:'Not told yet',                         am:'ገና አልተነገረም' }
-        ], show:{f:'k_quality', when:'yes'}}
-    ]},
-    { en:'Money', am:'ገንዘብ', fields:[
-      {id:'m_in', en:'How much money came in to Rovestone today?', am:'ዛሬ ወደ ሮቭስቶን ስንት ብር ገባ?', t:'money'},
-      {id:'m_out', en:'How much did Rovestone pay out today?', am:'ሮቭስቶን ዛሬ ስንት ብር ከፈለ?', t:'money'},
-      {id:'m_klever', en:'How much of it was paid to Klever?', am:'ከዚህ ውስጥ ለክሌቨር የተከፈለው ስንት ነው?', t:'money', opt:1}
-    ]},
-    { en:'Problems and decisions', am:'ችግርና ውሳኔ', fields:[
-      {id:'p_problem', en:'What went wrong today? (Write what is being done in the box.)', am:'ዛሬ ምን ችግር ተፈጠረ? (ምን እየተደረገ እንደሆነ በሳጥኑ ይጻፉ።)', t:'area', opt:1,
-        picks:[
-          { en:'Nothing went wrong',                   am:'ምንም ችግር አልነበረም' },
-          { en:'Waiting on Klever',                    am:'ክሌቨርን እየጠበቅን ነው' },
-          { en:'Materials missing',                    am:'ዕቃ ጎድሏል' },
-          { en:'Workers absent',                       am:'ሠራተኞች ቀሩ' },
-          { en:'Money short',                          am:'ገንዘብ አጠረ' },
-          { en:'A customer or site problem',           am:'የደንበኛ ወይም የቦታ ችግር' },
-          { en:'Power cut',                            am:'መብራት ጠፋ' }
-        ]},
-      {id:'p_chair', en:'Do you need a decision from the Chairman?', am:'የሊቀመንበሩ ውሳኔ ያስፈልግዎታል?', t:'yesno', yes:{en:'I need a decision', am:'ውሳኔ ያስፈልገኛል'}, no:{en:'No decision needed', am:'ውሳኔ አያስፈልገኝም'}},
-      {id:'p_chair_what', en:'What should the Chairman decide? (Write by when in the box.)', am:'ሊቀመንበሩ ምን እንዲወስኑ ይፈልጋሉ? (እስከ መቼ እንደሆነ በሳጥኑ ይጻፉ።)', t:'area',
-        picks:[
-          { en:'Approve an order to Klever',           am:'ለክሌቨር የሚሰጥ ትዕዛዝ ማጽደቅ' },
-          { en:'Approve a payment',                    am:'ክፍያ ማጽደቅ' },
-          { en:'A price',                              am:'ዋጋ' },
-          { en:'Workers or hiring',                    am:'ሠራተኛ ወይም ቅጥር' },
-          { en:'Which job comes first',                am:'የትኛው ሥራ እንደሚቀድም' }
-        ], show:{f:'p_chair', when:'yes'}}
-    ]},
-    { en:'Tomorrow', am:'ነገ', fields:[
-      {id:'t_plan', en:'What is the plan for tomorrow?', am:'የነገው ዕቅድ ምንድን ነው?', t:'area', picks:SIS_PLAN}
+        ]}
     ]}
   ]
 },
@@ -8310,10 +8648,12 @@ const REPORTS = [
        Every figure and every answer key is as it was. */
     { en:'The week’s work', am:'የሳምንቱ ሥራ', fields:[
       {id:'w_summary', en:'What did Rovestone achieve this week?', am:'ሮቭስቶን በዚህ ሳምንት ምን አሳካ?', t:'area', auto:{weekText:'w_done'},},
-      {id:'w_done', en:'How many jobs were finished this week?', am:'በዚህ ሳምንት ስንት ሥራ ተጠናቀቀ?', t:'num'},
-      {id:'w_open', en:'How many jobs are still open?', am:'ስንት ሥራ አሁንም ክፍት ነው?', t:'num', auto:{week:'w_jobs', count:1, how:'last'},},
-      {id:'w_behind', en:'How many of them are behind schedule?', am:'ከእነዚህ ስንቱ ከጊዜው ወደኋላ ቀርቷል?', t:'num'},
-      {id:'w_behind_why', en:'Some jobs are behind. Why? (Write which, and by how much, in the box.)', am:'አንዳንድ ሥራዎች ወደኋላ ቀርተዋል። ለምን? (የትኞቹና በምን ያህል እንደሆነ በሳጥኑ ይጻፉ።)', t:'area',
+      /* from her daily RBT list (12 Dec 2026): the RBTs handed over in the
+         week, and the open and late ones as her last report said */
+      {id:'w_done', en:'How many jobs were finished this week?', am:'በዚህ ሳምንት ስንት ሥራ ተጠናቀቀ?', t:'num', auto:{week:'n_done'}},
+      {id:'w_open', en:'How many jobs are still open?', am:'ስንት ሥራ አሁንም ክፍት ነው?', t:'num', auto:{week:'n_active', how:'last'}},
+      {id:'w_behind', en:'How many of them are behind schedule?', am:'ከእነዚህ ስንቱ ከጊዜው ወደኋላ ቀርቷል?', t:'num', auto:{week:'n_late', how:'last'}},
+      {id:'w_behind_why', en:'Some jobs are behind. Why? (Write which, and by how much, in the box.)', am:'አንዳንድ ሥራዎች ወደኋላ ቀርተዋል። ለምን? (የትኞቹና በምን ያህል እንደሆነ በሳጥኑ ይጻፉ።)', t:'area', auto:{weekText:'p_problem'},
         picks:[
           { en:'Waiting on Klever',                    am:'ክሌቨርን እየጠበቅን ነው' },
           { en:'Materials came late',                  am:'ዕቃ ዘግይቶ ደረሰ' },
@@ -8326,33 +8666,16 @@ const REPORTS = [
     { en:'Klever', am:'ክሌቨር', fields:[
       {id:'o_sent', en:'How many order requests did Rovestone send Klever this week?', am:'ሮቭስቶን በዚህ ሳምንት ለክሌቨር ስንት የትዕዛዝ ጥያቄ ላከ?', t:'num', auto:{week:'k_new_list', count:1},},
       {id:'o_got', en:'How many Klever deliveries did Rovestone receive this week?', am:'ሮቭስቶን በዚህ ሳምንት ከክሌቨር ስንት ጊዜ ዕቃ ተቀበለ?', t:'num'},
-      {id:'o_issues', en:'Any delay or quality problem with Klever’s work? (Write the job in the box.)', am:'በክሌቨር ሥራ መዘግየት ወይም የጥራት ችግር ነበር? (ሥራውን በሳጥኑ ይጻፉ።)', t:'area', auto:{weekText:'k_quality_what'}, opt:1,
-        picks:[
-          { en:'None',                                 am:'ምንም' },
-          { en:'It came late',                         am:'ዘግይቶ ደረሰ' },
-          { en:'Wrong size',                           am:'የተሳሳተ መጠን' },
-          { en:'Damaged',                              am:'ተጎድቷል' },
-          { en:'Poor finish',                          am:'አጨራረሱ ደካማ ነው' },
-          { en:'Parts missing',                        am:'ክፍሎች ጎድለዋል' }
-        ]},
       {id:'o_owed', en:'How much does Rovestone owe Klever now?', am:'ሮቭስቶን አሁን ለክሌቨር ስንት ብር ዕዳ አለበት?', t:'money', opt:1}
     ]},
+    /* 12 Dec 2026: her daily no longer asks the money in and out, or a
+       problem with Klever's work — what she paid Klever, it does */
     { en:'Money', am:'ገንዘብ', fields:[
-      {id:'f_in', en:'How much came in to Rovestone this week?', am:'በዚህ ሳምንት ወደ ሮቭስቶን ስንት ብር ገባ?', t:'money',
-        auto:{week:'m_in'}},
-      {id:'f_out', en:'How much did Rovestone pay out this week?', am:'ሮቭስቶን በዚህ ሳምንት ስንት ብር ከፈለ?', t:'money', auto:{week:'m_out'}},
+      {id:'f_klever', en:'How much did Rovestone pay Klever this week?', am:'ሮቭስቶን በዚህ ሳምንት ለክሌቨር ስንት ብር ከፈለ?', t:'money', auto:{week:'m_klever'}},
       {id:'f_cash', en:'How much cash and bank does Rovestone hold at the end of the week?', am:'በሳምንቱ መጨረሻ ሮቭስቶን በጥሬ ገንዘብና በባንክ ስንት ብር አለው?', t:'money', opt:1}
     ]},
     { en:'Next week', am:'የሚቀጥለው ሳምንት', fields:[
-      {id:'n_plan', en:'What is the plan for next week?', am:'የሚቀጥለው ሳምንት ዕቅድ ምንድን ነው?', t:'area'},
-      {id:'n_need', en:'What do you need from Klever or the Chairman?', am:'ከክሌቨር ወይም ከሊቀመንበሩ ምን ያስፈልግዎታል?', t:'area', auto:{weekText:'k_waiting'}, opt:1,
-        picks:[
-          { en:'Nothing needed',                       am:'ምንም አያስፈልግም', nil:1 },
-          { en:'Drawings or a design from Klever',     am:'ከክሌቨር ንድፍ ወይም ዲዛይን' },
-          { en:'Klever deliveries on time',            am:'የክሌቨር ዕቃ በሰዓቱ እንዲደርስ' },
-          { en:'A payment approved',                   am:'ክፍያ እንዲጸድቅ' },
-          { en:'More workers',                         am:'ተጨማሪ ሠራተኛ' }
-        ]},
+      {id:'n_plan', en:'What is the plan for next week?', am:'የሚቀጥለው ሳምንት ዕቅድ ምንድን ነው?', t:'area', auto:{weekLast:'t_plan'}},
       {id:'n_chair', en:'Do you need a decision from the Chairman?', am:'የሊቀመንበሩ ውሳኔ ያስፈልግዎታል?', t:'yesno', auto:{week:'p_chair', how:'anyyes'}, yes:{en:'I need a decision', am:'ውሳኔ ያስፈልገኛል'}, no:{en:'No decision needed', am:'ውሳኔ አያስፈልገኝም'}},
       {id:'n_chair_what', en:'What should the Chairman decide? (Write by when in the box.)', am:'ሊቀመንበሩ ምን እንዲወስኑ ይፈልጋሉ? (እስከ መቼ እንደሆነ በሳጥኑ ይጻፉ።)', t:'area', auto:{weekText:'p_chair_what'},
         picks:[
@@ -8722,16 +9045,8 @@ const RV_PROD_WHY = [
   { v:'rework',   en:'QC sent it back',          am:'የጥራት ፍተሻ መልሶታል' },
   { v:'other',    en:'Other',                    am:'ሌላ' }
 ];
-const RV_PROD_MATS = [
-  { en:'MDF or board',   am:'ኤምዲኤፍ ወይም ቦርድ' },
-  { en:'Edge banding',   am:'ጠርዝ ማሰሪያ' },
-  { en:'Hinges',         am:'ማጠፊያዎች' },
-  { en:'Handles',        am:'መያዣዎች' },
-  { en:'Drawer slides',  am:'የመሳቢያ ተንሸራታቾች' },
-  { en:'Glue and screws', am:'ሙጫና ብሎኖች' },
-  { en:'Glass',          am:'መስታወት' },
-  { en:'Paint or lacquer', am:'ቀለም ወይም ላከር' }
-];
+/* the same list Frewoyni taps (declared before REPORTS) */
+const RV_PROD_MATS = RV_OPS_MATS;
 /* one RBT's row; `job` is the code box (carried rows bring their own).
    A new RBT says its customer and item once; a carried one need not again. */
 function rvProdCols(job, isNew) {

@@ -173,6 +173,31 @@ var REG_RV_SOURCES_ = [
               done: { k: 'site', state: 'done' }, handed: { k: 'accepted' } } },
     { r: 'frewoyni-daily', f: f, k: 'sitehold', job: 'job', siteHold: 1 });
 });
+/* HER OPERATIONS REPORT (12 Dec 2026, Rovestone's own list in place of the
+   old form): every RBT she runs comes back each day with its stage — in
+   production, QC (production completed), ready, on site, installed, handed
+   over, on hold; design, waiting for materials and taken off the list are
+   no line here (the designers' and purchasing's lists say those). A late
+   one's reason is the line's words; "delayed — urgent" is a note of its
+   own. Short materials wait as purchasing's do; a rework or a complaint on
+   site is one too. Her old Sites lists (above) are still read. */
+var REG_RV_OPS_ = { prod: { k: 'production' }, qc: { k: 'jobdone', label: '11 · Production completed' },
+                    ready: { k: 'ready', label: '13 · Ready for delivery' }, delivered: { k: 'site' },
+                    install: { k: 'site' }, installed: { k: 'site', state: 'done' }, done: { k: 'accepted' },
+                    hold: { k: 'hold' } };
+var REG_RV_OPS_WHY_ = { material: 'Materials missing or late', payment: 'Customer payment not in',
+                        design: 'Design or measurement not final', production: 'Production behind',
+                        rework: 'Rework after QC', site: 'Site not ready', customer: 'The customer asked to wait or changed the work',
+                        transport: 'No transport', people: 'Not enough workers', klever: 'Waiting on Klever', other: 'Other' };
+['o_rbts_back', 'o_rbts'].forEach(function (f) {
+  REG_RV_SOURCES_.push({ r: 'frewoyni-daily', f: f, job: 'job', cust: 'cust', kBy: 'stage', kMap: REG_RV_OPS_,
+                         what: 'why', whatMap: REG_RV_OPS_WHY_,
+                         flagIf: { col: 'track', is: 'urgent', text: 'Delayed — needs urgent follow-up (Frewoyni)' } });
+});
+REG_RV_SOURCES_.push(
+  { r: 'frewoyni-daily', f: 'm_short_list', k: 'matpending', job: 'job', what: 'what' },
+  { r: 'frewoyni-daily', f: 'i_issue_list', job: 'job', kBy: 'kind', what: 'what',
+    kMap: { rework: { k: 'defect' }, quality: { k: 'defect' }, complaint: { k: 'complaint' } } });
 /* what holds a site, in words — nothing when it is finished, or work goes
    on (or is still to start) with nothing holding it and nothing written;
    with words or a day written, those, as a line that holds nothing

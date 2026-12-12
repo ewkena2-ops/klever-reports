@@ -3480,6 +3480,13 @@
 
   /* repeating rows: t:'table' (person adds rows) and t:'grid' (fixed rows) */
   function repeater(f) {
+    /* a box a carried list brings back filled in (carry.keep) and asks only
+       once another is answered — Frewoyni's date, once the RBT's stage is
+       tapped (12 Dec 2026): it waits, hidden, while that one is still blank,
+       and goes only if the answer there rules it out */
+    var keptWaits = function (c, row) {
+      return !!(f.carry && f.carry.keep && f.carry.keep.indexOf(c.id) !== -1 && !has(row && row[c.ifCol]));
+    };
     var wrap = el('div', 'repwrap' + (f.show ? ' follow' : ''));
     wrap.id = 'w_' + f.id;
     wrap.appendChild(el('div', 'replabel', L(f)));
@@ -3668,7 +3675,7 @@
             var syncTap = function () {
               var on = colOn(c, rowData);
               cell.hidden = !on;
-              if (!on && has(rowData[c.id])) { delete rowData[c.id]; clear(); }
+              if (!on && has(rowData[c.id]) && !keptWaits(c, rowData)) { delete rowData[c.id]; clear(); }
             };
             (card.syncs = card.syncs || []).push(syncTap);
             syncTap();
@@ -3836,7 +3843,7 @@
             var syncIf = function () {
               var on = colOn(c, rowData);
               cell.hidden = !on;
-              if (!on && has(rowData[c.id])) { delete rowData[c.id]; inp.value = ''; }
+              if (!on && has(rowData[c.id]) && !keptWaits(c, rowData)) { delete rowData[c.id]; inp.value = ''; }
             };
             (card.syncs = card.syncs || []).push(syncIf);
             syncIf();
@@ -5479,13 +5486,18 @@
     /* the things themselves, named: "MDF 18mm, Hinges" out of the rows of a
        list, so a one-line answer that used to be typed beside the list is
        not typed at all */
+    /* `list` as an array (12 Dec 2026, Frewoyni's RBTs): out of several
+       lists at once — her carried RBTs and the ones new today — and
+       answered where the question stands, not under one of the lists */
     if (k.list) {
-      var lp = String(k.list).split('.'), lf = fieldById(lp[0]);
-      if (!lf || !shown(lf)) return '';
       var out = [];
-      rowsMatch(lp[0], k.when).forEach(function (r) {
-        var w = String((r && r[lp[1]]) || '').trim();
-        if (w && out.indexOf(w) === -1) out.push(w);
+      [].concat(k.list).forEach(function (src) {
+        var lp = String(src).split('.'), lf = fieldById(lp[0]);
+        if (!lf || !shown(lf)) return;
+        rowsMatch(lp[0], k.when).forEach(function (r) {
+          var w = String((r && r[lp[1]]) || '').trim();
+          if (w && out.indexOf(w) === -1) out.push(w);
+        });
       });
       return out.join(', ');
     }
@@ -6451,7 +6463,7 @@
   function autoTable(f) {
     var k = f && f.auto;
     if (!k) return null;
-    var s = k.rows || k.sum || k.grid || k.all || k.any || k.list || k.top
+    var s = k.rows || k.sum || k.grid || k.all || k.any || (Array.isArray(k.list) ? null : k.list) || k.top
          || (k.a && (k.a.rows || k.a.sum || k.a.grid))
          || (k.b && (k.b.rows || k.b.sum || k.b.grid));
     return s ? String(s).split('.')[0] : null;

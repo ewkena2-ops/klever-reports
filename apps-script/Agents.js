@@ -1270,36 +1270,58 @@ var AGENTS = [
       'that appears in two places is one unhappy customer, not two — say which. Silence from '+
       'a customer mid-job is not good news.' },
 
+/* FREWOYNI'S OPERATIONS REPORT (12 Dec 2026): Rovestone's own list of
+   thirteen in place of her old form. The figures here; every RBT, list and
+   word of hers in her own words (`said`). A filing of the old form (its
+   sites, money in and out) is still read as it was. */
 { id:'rovestone', en:'Rovestone', am:'ሮቭስቶን',
+  said:['frewoyni-daily'],
   facts: function (d) {
     var f = got_(d.filed, 'frewoyni-daily');
     if (!f) return { filed_today: false, note: 'Frewoyni (Rovestone Operations Lead) did not file her daily report.' };
     var v = f.fields || {};
-    return {
+    var word = function (id) {
+      if (blank_(v[id])) return null;
+      var m = {};
+      try { m = choiceLabels_(d.schedule, 'frewoyni-daily', id); } catch (e) { m = {}; }
+      return m[v[id]] || String(v[id]);
+    };
+    var out = {
       filed_today: true,
       from: 'Frewoyni, Rovestone Operations Lead — Rovestone is the sister company under the same Chairman',
       done_today: v.w_done || '',
-      sites: rvSites_(v),
-      open_jobs: rows_(v.w_jobs),
+      going_to_the_approved_plan: word('o_plan'),
+      rbts: { active: a_(v, 'n_active'), completed_today: a_(v, 'n_done'), in_production: a_(v, 'n_prod'),
+              under_installation: a_(v, 'n_install'), ready_for_delivery: a_(v, 'n_ready'),
+              delivered_today: a_(v, 'n_delivered'), delayed: a_(v, 'n_late'), need_urgent_follow_up: a_(v, 'n_urgent') },
+      production_m2_today: { planned: a_(v, 'f_plan_m2'), actual: a_(v, 'f_m2') },
+      rbts_to_complete_today: { expected: a_(v, 'f_exp'), completed: a_(v, 'f_done') },
+      deliveries_today: { planned: a_(v, 'f_dlv_plan'), made: a_(v, 'f_dlv') },
+      purchase_requests_waiting_for_approval: a_(v, 'm_pending'),
+      what_todays_problems_did: word('c_impact'),
+      actions_open: a_(v, 'a_open'), of_them_high_priority: a_(v, 'a_high'),
       new_orders_to_klever: yes_(v.k_new) ? rows_(v.k_new_list) : [],
-      waiting_on_klever: v.k_waiting || '',
-      problem_with_klever_work: ay_(v, 'k_quality') === null ? null : ay_(v, 'k_quality') ? (v.k_quality_what || 'yes') : 'no',
-      money_in: a_(v, 'm_in'),
-      money_out: a_(v, 'm_out'),
-      paid_to_klever: a_(v, 'm_klever'),
-      money_in_last_7_days: series_(d, 'frewoyni-daily', 'm_in'),
-      problem: v.p_problem || '',
-      decision_needed_from_the_chairman: ay_(v, 'p_chair') === null ? null : yes_(v.p_chair) ? (v.p_chair_what || 'yes') : 'no',
-      plan_for_tomorrow: v.t_plan || '',
+      paid_to_klever_today: a_(v, 'm_klever'),
+      decision_needed_from_management: ay_(v, 'p_chair') === null ? null : yes_(v.p_chair) ? (v.p_chair_what || 'yes') : 'no',
       klever_rules_for_rovestone: 'Rovestone pays Klever 50% before production and 50% on delivery; every ' +
         'Rovestone order needs the Chairman’s approval; Rovestone work comes after fully paid external jobs.'
     };
+    /* her old form, to 11 Dec 2026 */
+    if (v.w_sites || v.w_sites_back) out.sites = rvSites_(v);
+    if (!blank_(v.m_in) || !blank_(v.m_out)) {
+      out.money_in = a_(v, 'm_in');
+      out.money_out = a_(v, 'm_out');
+    }
+    return out;
   },
-  ask:'Read Rovestone’s day. Say what the Chairman must act on: a decision she asked for, an order '+
-      'sent to Klever that needs his approval or Klever’s capacity, money owed to Klever, a problem '+
-      'with Klever’s work. Her sites: which are stopped, and for what — parts not delivered (name the '+
-      'parts), rework, the customer — grouped by what must happen and whose move it is (purchasing, '+
-      'production, delivery). If nothing needs him, say so in one line.' },
+  ask:'Read Rovestone’s day from Frewoyni’s operations report. Lead with what the Chairman must act '+
+      'on: each decision, approval, budget, urgent purchase, transport or workers she asked management '+
+      'for, and by when; an order sent to Klever that needs his approval or Klever’s capacity; money '+
+      'paid to Klever. Then her RBTs: how many are open, delayed and in need of urgent follow-up — name '+
+      'each delayed or urgent RBT with its reason, who must act and what, and any whose expected date has '+
+      'passed. Then planned against done today — m², RBTs completed, deliveries — a shortfall in one '+
+      'line. Then what holds the work: materials short (above all where production has stopped), designs '+
+      'waiting for approval, site rework or complaints. If nothing needs him, say so in one line.' },
 
 /* Meri Block Board and Real Estate & Construction (Lemi Kura), 6 Oct 2026:
    each reports the way Rovestone does; one agent reads both */

@@ -8,6 +8,9 @@
    scan, or scans late, their page asks why; the Chairman sees it all; no
    money is taken — their letters set no fine for it · one place, the office
    · a fixed internet line.
+   FROM THU 17 DEC 2026 — THE 7:45 RULE (the owner, 16 Dec): the day starts
+   at 7:45, late from 7:51, and late costs money (atRule_ below; the fines
+   are charged by Rules.js the next morning; js/forms.js ATTEND_START).
 
    HOW. The QR opens the site (index.html?scan=office). Office staff are
    signed in on their phones already, so the site knows who it is. A web
@@ -29,8 +32,46 @@
    here; why (no scan, or late) written by the person from their page
    (firestore.rules). Read by the person, the Chairman and the ledger.     */
 
-var AT_LATE_AFTER_ = 8 * 60;                 /* 8:00 AM */
+var AT_LATE_AFTER_ = 8 * 60;                 /* 8:00 AM — the factory gate (Gate.js); the office: atRule_ */
 var AT_FROM_ = '2026-10-19';                   /* the first day counted (js/forms.js ATTEND_FROM) */
+
+/* THE 7:45 RULE (the owner, 16 Dec 2026; js/forms.js ATTEND_START has the
+   whole of it): from Thu 17 Dec the office day starts at 7:45, late from
+   7:51 (5 minutes' grace), and late costs money — Rules.js charges it the
+   next morning. Minutes late are counted from the start (7:45). A copy for
+   when the schedule does not say (it always should). */
+var AT_START_ = [
+  { from: '2026-10-19', start: 480, grace: 0 },
+  { from: '2026-12-17', start: 465, grace: 5, fines: [[470, 50], [495, 100], [525, 200]], halfAfter: 555 }
+];
+function atRule_(schedule, day) {
+  var list = (schedule && schedule.attendStart && schedule.attendStart.length) ? schedule.attendStart : AT_START_;
+  var r = list[0];
+  list.forEach(function (x) { if (x.from <= day) r = x; });
+  return { from: r.from, start: r.start, grace: r.grace || 0, lateAfter: r.start + (r.grace || 0),
+           fines: r.fines || null, halfAfter: r.halfAfter == null ? null : r.halfAfter };
+}
+/* what a check-in at `mins` costs that day: null, { birr } or { half: true } */
+function atFine_(schedule, day, mins) {
+  var r = atRule_(schedule, day);
+  if (!r.fines || !(mins > r.lateAfter)) return null;
+  if (r.halfAfter != null && mins > r.halfAfter) return { half: true };
+  var birr = 0;
+  r.fines.forEach(function (f) { if (mins > f[0]) birr = f[1]; });
+  return birr ? { birr: birr } : null;
+}
+/* Said why BEFORE the day started — the evening before, or that morning
+   before 7:45 (the owner: "the note is enough"): `whyAt` is the server's
+   time, set by Firestore (firestore.rules), so it cannot be backdated. */
+function atToldBefore_(doc, schedule, day) {
+  if (!doc || !doc.why || !doc.whyAt) return false;
+  var at = doc.whyAt.getTime ? doc.whyAt.getTime() : new Date(doc.whyAt).getTime();
+  if (!isFinite(at)) return false;
+  var r = atRule_(schedule, day);
+  /* the day's start, Addis (UTC+3) */
+  var start = Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)), 0, r.start) - 3 * 3600000;
+  return at < start;
+}
 var AT_PLACE_ = 'office';
 var AT_WHY_ = ['visit', 'sick', 'leave', 'forgot', 'holiday', 'transport', 'other'];
 
@@ -153,7 +194,9 @@ function atConf_(schedule, wifi, ignored, spot) {
   }
   Object.keys((schedule && schedule.attendOff) || {}).forEach(function (d) { if (d >= addDays_(day, -3)) off.push(d); });
   return { wifi: wifi, ignored: ignored || [], people: atPeople_(schedule).map(function (p) { return p.id; }), closed: closed, off: off,
-           spot: spot ? { lat: spot.lat, lng: spot.lng } : null, near: AT_NEAR_M_, acc: AT_ACC_M_ };
+           spot: spot ? { lat: spot.lat, lng: spot.lng } : null, near: AT_NEAR_M_, acc: AT_ACC_M_,
+           /* when late starts, and what it costs (the 7:45 rule) — the agent answers with it */
+           start: (schedule && schedule.attendStart) || AT_START_ };
 }
 
 /* minutes after midnight, Addis */
@@ -276,9 +319,11 @@ function attendTake_(row, poster, queued) {
   if (had && had.scanAt && !(queued && now.getTime() < new Date(had.scanAt).getTime())) {
     return reply({ ok: true, already: true, at: had.hm, late: !!had.late, minsLate: had.minsLate || 0 });
   }
-  var late = mins > AT_LATE_AFTER_ && !atOff_(schedule, day);
+  /* late after the day's start and its grace (the 7:45 rule from 17 Dec 2026) */
+  var rule = atRule_(schedule, day);
+  var late = mins > rule.lateAfter && !atOff_(schedule, day);
   var scan = { person: poster, day: day, place: AT_PLACE_, scanAt: now, hm: atClock_(mins), late: late,
-               minsLate: late ? mins - AT_LATE_AFTER_ : 0, ip: addr };
+               minsLate: late ? mins - rule.start : 0, ip: addr };
   /* counted by where the phone was, not the WiFi */
   if (near) { scan.how = 'place'; scan.dist = near.dist; scan.acc = loc.acc; }
   /* counted from when the scan began: the place came this many seconds later */
@@ -291,6 +336,15 @@ function attendTake_(row, poster, queued) {
   if (had) fsUpdate_(path, scan); else fsPut_(path, scan);
   var ans = { ok: true, at: scan.hm, late: late, minsLate: scan.minsLate };
   if (near) { ans.place = true; ans.dist = near.dist; }
+  /* what it costs, said at the door — unless they said why before 7:45 */
+  if (late && rule.fines) {
+    ans.start = atClock_(rule.start).replace(/ AM$/, '');
+    if (atToldBefore_(had, schedule, day)) ans.told = true;
+    else {
+      var fine = atFine_(schedule, day, mins);
+      if (fine && fine.half) ans.half = true; else if (fine) ans.fine = fine.birr;
+    }
+  }
   return reply(ans);
 }
 
@@ -357,6 +411,14 @@ function attendDay_(schedule, day, docs, people) {
               at: scanned ? d.hm || null : null, minutes_late: scanned && d.late ? d.minsLate : 0,
               why: d.why || null, note: d.note || null };
     if (scanned && d.how === 'place') r.checked_in_by_location_not_wifi = true;
+    /* the 7:45 rule, the office's only (the gate passes its own people):
+       said why before the day started — not late, no fine */
+    if (people || !scanned || !d.late) { /* nothing */ }
+    else if (atToldBefore_(raw, schedule, day)) r.told_why_before_start_no_fine = true;
+    else if (d.scanAt) {
+      var fine = atFine_(schedule, day, atMinutes_(d.scanAt.getTime ? d.scanAt : new Date(d.scanAt)));
+      if (fine) r.fine = fine.half ? 'half a day of salary' : fine.birr + ' Birr';
+    }
     if (scanned && raw.check === 'open') r.name_tapped_picture_not_checked_yet = true;
     if (raw.check === 'open' && raw.face) r.own_face_also_seen_at = raw.face.hm;
     if (raw.check === 'not') r.tapped_scan_was_someone_else = true;
@@ -400,10 +462,16 @@ function attendFacts_(day) {
       }
     });
   });
+  var rule = atRule_(schedule, day);
   return {
-    how: 'Office staff scan the QR at the office door on Klever WiFi when they arrive; late after 8:00 AM. ' +
+    how: 'Office staff scan the QR at the office door on Klever WiFi when they arrive; ' +
+         (rule.fines
+           ? 'the day starts at ' + atClock_(rule.start) + ', late from ' + atClock_(rule.lateAfter + 1) + ' (the 7:45 rule, from ' + rule.from + '). ' +
+             'Late costs 50 Birr to 8:15, 100 to 8:45, 200 to 9:15, half a day of salary after 9:15 — unless the person said why on their page before 7:45; ' +
+             'late 3 times in one week loses the month\'s tier bonus. '
+           : 'late after 8:00 AM. ') +
          'When the WiFi has no internet they scan on mobile data and the phone location is checked (within ' + AT_NEAR_M_ + ' m of the office). ' +
-         'No money is taken for it; a person who did not scan or was late says why on their page.',
+         (rule.fines ? '' : 'No money is taken for it; ') + 'a person who did not scan or was late says why on their page.',
     day: day, today: attendDay_(schedule, day, docs),
     today_not_counted: atOff_(schedule, day) ? 'Not counted today (' + atOff_(schedule, day).en + '): no one is late or missing' : undefined,
     month: AT_ETH_MONTHS_[eth.m - 1] + ' ' + eth.y + ' (Ethiopian calendar), counted from ' + monthStart,

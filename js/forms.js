@@ -36,6 +36,51 @@ const ATTEND_OFF = {
   '2026-10-23': { en: 'the office internet was down', am: 'የቢሮው ኢንተርኔት ተቋርጦ ነበር' }
 };
 function attendOff(ymd) { return ATTEND_OFF[ymd] || null; }
+/* THE 7:45 RULE (the owner, Wed 16 Dec 2026, "7. PUNCTUALITY ENFORCEMENT
+   (The 7:45 AM Rule)" — then "tomorrow it will be 7:45 for all"): from
+   Thu 17 Dec everyone who checks in at the office door starts at 7:45, with
+   5 minutes' grace — on time up to 7:50, late from 7:51:
+     7:51 – 8:15  −50 Birr · 8:16 – 8:45  −100 · 8:46 – 9:15  −200
+     after 9:15   half a day's salary (payroll: half a day absent)
+   unless they said why BEFORE 7:45 — on their page, the evening before or
+   that morning ("the note is enough", the owner): then the day is not late
+   at all. Late 3 times in one week (Mon–Sat): the month's tier bonus is
+   lost — noted for whoever pays it; the system does not pay it (the owner:
+   "not your job"). Charged to everyone who scans, with or without a
+   signed letter (the owner: "charge all from the start day").
+   Times are minutes after midnight, Addis. `start` is when the day begins
+   (minutes late are counted from it); late is after start + grace. Before
+   17 Dec: 8:00, no grace, no money. The factory gate keeps 8:00 (Gate.js).
+   Read by apps-script/Attend.js (late, the answer at the door), Rules.js
+   (the fines), the WhatsApp agent (app/attend_local.py, from the conf it is
+   sent — it keeps its own copy for before then), js/app.js, js/chairman.js. */
+const ATTEND_START = [
+  { from: '2026-10-19', start: 480, grace: 0 },
+  { from: '2026-12-17', start: 465, grace: 5,
+    fines: [[470, 50], [495, 100], [525, 200]],   /* late after the first figure: that many Birr */
+    halfAfter: 555 }                               /* after 9:15: half a day's salary */
+];
+/* the rule of one day: { from, start, grace, lateAfter, fines?, halfAfter? } */
+function attendRule(ymd) {
+  var r = ATTEND_START[0];
+  ATTEND_START.forEach(function (x) { if (x.from <= ymd) r = x; });
+  return Object.assign({}, r, { lateAfter: r.start + (r.grace || 0) });
+}
+/* what a check-in at `mins` (minutes after midnight) costs on that day:
+   null on time or with no money on that day; { birr } or { half: true } */
+function attendFine(ymd, mins) {
+  var r = attendRule(ymd);
+  if (!r.fines || !(mins > r.lateAfter)) return null;
+  if (r.halfAfter != null && mins > r.halfAfter) return { half: true };
+  var birr = 0;
+  r.fines.forEach(function (f) { if (mins > f[0]) birr = f[1]; });
+  return birr ? { birr: birr } : null;
+}
+/* "7:45" from 465 */
+function attendClock(mins) {
+  var h = Math.floor(mins / 60), m = mins % 60;
+  return (h % 12 || 12) + ':' + ('0' + m).slice(-2);
+}
 /* `scan` as a day: someone who starts scanning later than the rest, counted
    from that day (Elyas and Ashenafi, added 21 Oct 2026 after 8 AM — the
    user: "add elyas and ashenafi to office scan"; from the next morning).

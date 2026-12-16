@@ -418,6 +418,8 @@ function loadSchedule_() {
                           'holidays: typeof HOLIDAYS !== "undefined" ? HOLIDAYS : [], ' +
                           /* days the check-in is not counted (20 Oct 2026) */
                           'attendOff: typeof ATTEND_OFF !== "undefined" ? ATTEND_OFF : {}, ' +
+                          /* when the office day starts, and what late costs (the 7:45 rule, 16 Dec 2026) */
+                          'attendStart: typeof ATTEND_START !== "undefined" ? ATTEND_START : null, ' +
                           /* the companies with pages of their own (Rovestone, 17 Oct 2026) */
                           'companies: typeof COMPANIES !== "undefined" ? COMPANIES : {} };');
   SCHEDULE_ = read();

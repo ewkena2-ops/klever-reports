@@ -1128,7 +1128,29 @@ import {
      nothing of its own. One grid for the office, one for the factory gate
      once he has started counting it. */
   var AT_GRID = { box: null, office: null, factory: null };
-  var AT_LATE_MIN = 8 * 60;
+  var AT_LATE_MIN = 8 * 60;                       /* the factory gate; the office: the 7:45 rule */
+  /* THE 7:45 RULE (the owner, 16 Dec 2026; js/forms.js ATTEND_START): from
+     Thu 17 Dec the office is late after 7:50, and late costs money — unless
+     the person said why on their page before 7:45 (`whyAt`, the server's time). */
+  function atLateAfter(kind, day) {
+    return kind === 'office' && typeof attendRule === 'function' ? attendRule(day).lateAfter : AT_LATE_MIN;
+  }
+  function atToldBefore(day, x) {
+    if (typeof attendRule !== 'function' || !x || !x.why || !x.whyAt) return false;
+    var r = attendRule(day);
+    if (!r.fines) return false;
+    var w = x.whyAt.toDate ? x.whyAt.toDate() : new Date(x.whyAt);
+    var start = Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)), 0, r.start) - 3 * 3600000;
+    return !isNaN(w.getTime()) && w.getTime() < start;
+  }
+  /* what the late check-in costs, in words: "50 Birr", "half a day" — or '' */
+  function atFineText(day, x) {
+    if (typeof attendFine !== 'function' || !x || !x.scanAt || !x.late) return '';
+    var d = x.scanAt.toDate ? x.scanAt.toDate() : new Date(x.scanAt);
+    if (isNaN(d.getTime())) return '';
+    var f = attendFine(day, ((d.getUTCHours() + 3) % 24) * 60 + d.getUTCMinutes());
+    return !f ? '' : f.half ? t('agFineHalf') : tfill('agFineBirr', { b: f.birr });
+  }
   function atGridFeed(kind, data) { AT_GRID[kind] = data; drawAtGrid(); }
   function drawAtGrid() {
     var box = AT_GRID.box;
@@ -1173,8 +1195,14 @@ import {
       var x = kind === 'factory' ? gtEff(raw) : (raw || {});
       var off = atOffOn(day), s, words;
       if (off) { s = 'wait'; words = (x.scanAt ? '✓ ' + x.hm + ' · ' : '') + t('atOffShort'); }
-      else if (x.scanAt) { s = x.late ? 'late' : 'ok'; words = x.late ? tfill('atLateShort', { at: x.hm, m: atDur(x.minsLate) }) : '✓ ' + x.hm; }
-      else if (day === DAY && nowMin <= AT_LATE_MIN && !x.why) { s = 'wait'; words = t('agNotYet'); }
+      else if (x.scanAt && x.late && kind === 'office' && atToldBefore(day, x)) { s = 'ok'; words = '✓ ' + x.hm + ' · ' + t('agToldBefore'); }
+      else if (x.scanAt) {
+        s = x.late ? 'late' : 'ok';
+        words = x.late ? tfill('atLateShort', { at: x.hm, m: atDur(x.minsLate) }) : '✓ ' + x.hm;
+        var fineW = kind === 'office' ? atFineText(day, x) : '';
+        if (fineW) words += ' · ' + fineW;
+      }
+      else if (day === DAY && nowMin <= atLateAfter(kind, day) && !x.why) { s = 'wait'; words = t('agNotYet'); }
       else { s = 'miss'; words = t('atNoScanShort'); }
       var tip = [L(p) + ' · ' + (day === DAY ? t('chgToday') : label(day)), words];
       if (off) tip.push(tfill('atOffDay', { why: L(off) }));

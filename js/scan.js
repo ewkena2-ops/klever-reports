@@ -30,6 +30,12 @@
   document.documentElement.lang = lang;
   function t(k) { var v = T[lang] && T[lang][k]; return v != null ? v : (T.en[k] != null ? T.en[k] : k); }
   function tf(k, o) { return t(k).replace(/\{(\w+)\}/g, function (m, n) { return o[n] != null ? o[n] : m; }); }
+  /* "7:45"; in Amharic "ጠዋቱ 1፡45 / 7:45 AM" (js/app.js atStartWord) */
+  function startWord(hm) {
+    var s = String(hm || '8:00'), m = /^(\d{1,2}):(\d{2})/.exec(s);
+    if (lang !== 'am' || !m) return s;
+    return 'ጠዋቱ ' + ((Number(m[1]) + 6) % 12 || 12) + '፡' + m[2] + ' / ' + s + ' AM';
+  }
   function el(tag, cls, text) {
     var e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -196,7 +202,12 @@
       var how = a.place ? tf('atByPlace', { m: metres(a.dist) }) : '';
       if (a.ok && a.already) return show(a.late ? 'late' : 'good', tf('atAlready', { at: a.at }), saved);
       if (a.ok) {
-        return a.late ? show('late', tf('atLate', { at: a.at, m: dur(a.minsLate) }), (how ? how + ' ' : '') + (saved || t('scanLateWhy')))
+        /* the 7:45 rule (16 Dec 2026): the day's start, and what late costs — said by the server */
+        var fine = a.told ? t('atToldNoFine') : a.half ? t('atFineHalf') : a.fine ? tf('atFineBirr', { b: a.fine }) : '';
+        /* answered by the check-in server, which cannot see a reason written before 7:45 */
+        if (fine && a.fineIf && !a.told) fine += ' ' + t('atFineUnless');
+        return a.late ? show('late', tf('atLate', { at: a.at, m: dur(a.minsLate), start: startWord(a.start) }),
+                             (how ? how + ' ' : '') + (fine ? fine + ' ' : '') + (saved || (a.told ? '' : t('scanLateWhy'))))
                       : show('good', tf('atOnTime', { at: a.at }), (how ? how + ' ' : '') + saved);
       }
       if (w === 'holiday') return show('bad', tf('atHoliday', { name: lang === 'am' && a.nameAm ? a.nameAm : (a.name || '') }));

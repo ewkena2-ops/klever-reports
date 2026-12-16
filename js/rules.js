@@ -39,7 +39,10 @@ const RULE_GROUPS = {
   /* no accounts on the site: their lines come from the reports that name
      them, or are recorded */
   'assembler':         { en: 'Assemblers',  am: 'ገጣጣሚዎች' },
-  'cleaner':           { en: 'The cleaner', am: 'የጽዳት ሠራተኛ' }
+  'cleaner':           { en: 'The cleaner', am: 'የጽዳት ሠራተኛ' },
+  /* everyone who checks in at the office door (js/forms.js `scan`) — the
+     7:45 rule (16 Dec 2026); Rules.js finds them, as Attend.js does */
+  'office-door':       { en: 'Everyone at the office door', am: 'በቢሮ በር የሚመዘገቡ ሁሉ' }
 };
 
 const RULES = [
@@ -2819,5 +2822,36 @@ const RULES = [
     src:'The order to Elyas — “Refuse to assign an assembler with unpaid penalties outstanding.”',
     signed:false,
     unsignedWhy:'the assembler terms are not signed yet',
-    note:'The terms never say how an assembler’s penalties are collected, and for a piece-rate worker no assignment means no pay.' }
+    note:'The terms never say how an assembler’s penalties are collected, and for a piece-rate worker no assignment means no pay.' },
+
+  /* ---------- Everyone at the office door: the 7:45 rule ----------
+     The owner, Wed 16 Dec 2026: "7. PUNCTUALITY ENFORCEMENT (The 7:45 AM
+     Rule)", then "tomorrow it will be 7:45 for all" — from Thu 17 Dec,
+     everyone who checks in at the office door (js/forms.js `scan`). Charged
+     to all of them, with or without a signed letter (the owner: "charge all
+     from the start day") — `evenNoLetter`. A reason written on their page
+     BEFORE 7:45 is the prior written approval (the owner: "the note is
+     enough"): that day is not late at all. The times and amounts are in
+     js/forms.js ATTEND_START; Rules.js reads the check-ins (/attend). */
+  { id:'office-late-fine', who:['office-door'], kind:'penalty', birr:null, per:'day', how:'auto', evenNoLetter:true,
+    en:'Late at the office door (after 7:50)',
+    am:'በቢሮ በር ማርፈድ (ከ1፡50 በኋላ)',
+    src:'The 7:45 AM Rule — “Start Time: 7:45 AM (5-minute grace period). -50 ETB (7:51 AM – 8:15 AM) -100 ETB (8:16 AM – 8:45 AM) -200 ETB (8:46 AM – 9:15 AM)”',
+    formula:'Checked in 7:51–8:15 → 50; 8:16–8:45 → 100; 8:46–9:15 → 200 Birr (after 9:15: half a day, the next rule)',
+    note:'From Thu 17 Dec 2026. Not charged when the person wrote why on their page before 7:45. The time is the check-in’s (from when the scan began, at most 10 minutes back).',
+    test:'custom' },
+
+  { id:'office-late-halfday', who:['office-door'], kind:'consequence', birr:null, per:'day', how:'auto', evenNoLetter:true,
+    en:'Checked in after 9:15: half a day’s salary taken',
+    am:'ከ3፡15 በኋላ ገብቷል፦ የግማሽ ቀን ደመወዝ ይቆረጣል',
+    src:'The 7:45 AM Rule — “Half-day Salary Deduction (After 9:15 AM without prior written approval).”',
+    note:'Payroll takes it as half a day absent (gross ÷ 30 ÷ 2). Cancel the line on the Chairman’s page and the half day is not taken.',
+    test:'custom' },
+
+  { id:'office-late-three-in-week', who:['office-door'], kind:'consequence', birr:null, per:'week', how:'auto', evenNoLetter:true,
+    en:'Late 3 times in one week: the month’s tier bonus is lost',
+    am:'በአንድ ሳምንት 3 ጊዜ ማርፈድ፦ የወሩ ደረጃ ጉርሻ ይቀራል',
+    src:'The 7:45 AM Rule — “The 3-Strikes Rule: If a designer is late 3 times in a single week, they automatically forfeit their Monthly Tier Bonus (the 5,000 / 10,000 / 20,000 ETB bonus) for that month”',
+    note:'Noted on the third late day of the week (Monday to Saturday), for everyone at the office door ("7:45 for all", the owner). The tier bonus is paid outside this system (the owner), so this line carries no Birr — it tells whoever pays it. A late day cancelled on the Chairman’s page does not count.',
+    test:'custom' }
 ];

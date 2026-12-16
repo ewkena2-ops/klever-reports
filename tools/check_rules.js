@@ -15,7 +15,7 @@ const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(FORMS, 'utf8') + '\n;this.PEOPLE=PEOPLE;this.REPORTS=REPORTS;', ctx);
 const REPORTS = ctx.REPORTS, PEOPLE = ctx.PEOPLE;
-const GROUPS = { 'production-worker': 'Production Worker', sales: 'Salesperson', design: 'Designer', assembler: null, cleaner: null };
+const GROUPS = { 'production-worker': 'Production Worker', sales: 'Salesperson', design: 'Designer', assembler: null, cleaner: null, 'office-door': null };
 const PIDS = PEOPLE.map(p => p.id);
 const KINDS = ['penalty', 'bonus', 'consequence'];
 const PERS = ['event', 'day', 'week', 'month', 'quarter', 'job', 'item', 'birr', 'other'];

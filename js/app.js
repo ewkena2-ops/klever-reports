@@ -1517,7 +1517,8 @@
       if (!r.noWage) line(t('pyGrossPay'), birr2(r.grossPay), 'sub');
       if (r.absentDays) {
         line(t('pyAbsent'), (r.absentDays === 1 ? t('pyDay1') : tfill_('pyDays', { n: r.absentDays })) +
-          ' (' + (r.absentOn || []).map(dayLabel).join(', ') + ')' + (r.noWage ? '' : ' −' + birr2(r.absentAmount)), 'minus');
+          ' (' + (r.absentOn || []).map(function (d) { return dayLabel(d) + ((r.halfOn || []).indexOf(d) !== -1 ? ' ½' : ''); }).join(', ') + ')' +
+          (r.noWage ? '' : ' −' + birr2(r.absentAmount)), 'minus');
       }
       if (!r.noWage) {
         line(t('pyTax'), '−' + birr2(r.tax), 'minus');
@@ -1758,6 +1759,92 @@
   var AT_WHY_LATE = ['transport', 'visit', 'leave', 'other'];
   var atScanBox = null;
 
+  /* THE 7:45 RULE (the owner, 16 Dec 2026; js/forms.js ATTEND_START): from
+     Thu 17 Dec the office day starts at 7:45, late from 7:51, and late costs
+     50 / 100 / 200 Birr or half a day — unless they said why on this page
+     before 7:45 (the reasons below, the evening before or that morning). */
+  var AT_WHY_BEFORE = ['visit', 'leave', 'sick', 'other'];
+  function atRuleOf(day) {
+    return typeof attendRule === 'function' ? attendRule(day) : { start: AT_LATE, grace: 0, lateAfter: AT_LATE };
+  }
+  /* minutes after midnight in Addis, of a Firestore time or a Date */
+  function atAddisMin(v) {
+    var d = v && v.toDate ? v.toDate() : v instanceof Date ? v : v ? new Date(v) : null;
+    if (!d || isNaN(d.getTime())) return null;
+    return ((d.getUTCHours() + 3) % 24) * 60 + d.getUTCMinutes();
+  }
+  /* "7:45" in English; "ጠዋቱ 1፡45 / 7:45 AM" in Amharic (the Ethiopian clock is 6 hours behind) */
+  function atStartWord(hm) {
+    var s = String(hm || '8:00'), m = /^(\d{1,2}):(\d{2})/.exec(s);
+    if (lang !== 'am' || !m) return s;
+    var h = (Number(m[1]) + 6) % 12 || 12;
+    return 'ጠዋቱ ' + h + '፡' + m[2] + ' / ' + s + ' AM';
+  }
+  function atStartOf(day) { return atStartWord(typeof attendClock === 'function' ? attendClock(atRuleOf(day).start) : '8:00'); }
+  /* the reason was written before the day started: the day is not late */
+  function atTold(day, x) {
+    if (!x || !x.why || !x.whyAt) return false;
+    var w = x.whyAt.toDate ? x.whyAt.toDate() : new Date(x.whyAt);
+    if (isNaN(w.getTime())) return false;
+    var r = atRuleOf(day);
+    if (!r.fines) return false;
+    var start = Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)), 0, r.start) - 3 * 3600000;
+    return w.getTime() < start;
+  }
+  /* what a late check-in costs: { birr } | { half } | null */
+  function atFineOf(day, x) {
+    if (!x || !x.scanAt || !x.late || typeof attendFine !== 'function') return null;
+    var mins = atAddisMin(x.scanAt);
+    return mins == null ? null : attendFine(day, mins);
+  }
+  function atFineWords(f, told) {
+    if (told) return t('atToldNoFine');
+    if (!f) return '';
+    return f.half ? t('atFineHalf') : tfill_('atFineBirr', { b: f.birr });
+  }
+  /* the answer at the door says it: { fine } | { half } | { told } */
+  function atFineSaid(a) {
+    var w = atFineWords(a.half ? { half: true } : a.fine ? { birr: a.fine } : null, a.told);
+    /* answered by the check-in server, which cannot see a reason written before 7:45 */
+    if (w && a.fineIf && !a.told) w += ' ' + t('atFineUnless');
+    return w ? w + ' ' : '';
+  }
+  /* the next working day after `day` (no Sunday, no holiday) */
+  function atNextWorkDay(day) {
+    var d = addDays(day, 1);
+    for (var i = 0; i < 7 && (dowOf(d) === 0 || holidayOn(d)); i++) d = addDays(d, 1);
+    return d;
+  }
+  /* "Coming late, or to a customer first? Say it before 7:45" — for today
+     until 7:45, and for the next working day. Once said, it says what was said. */
+  function atBeforeCard(p, by, today, nowMin) {
+    var wrap = el('div');
+    var list = [];
+    var r0 = atRuleOf(today);
+    if (dowOf(today) !== 0 && !holidayOn(today) && r0.fines && nowMin < r0.start && !(by[today] && by[today].scanAt)) list.push(today);
+    var nx = atNextWorkDay(today);
+    if (atRuleOf(nx).fines && (!p.from || nx >= p.from)) list.push(nx);
+    list.forEach(function (d) {
+      var x = by[d];
+      var label = d === today ? t('atToday') : dayLabel(d);
+      var box = el('div', 'ins at before');
+      if (x && x.why) {
+        box.className = 'ins at good before';
+        box.appendChild(el('div', 'inst', label + ' · ' + tfill_('atBeforeSaid', { why: atWhyText(x.why, x.note) })));
+        box.appendChild(el('div', 'atsub', atTold(d, x) || d !== today ? t('atBeforeOk') : t('atBeforeLate')));
+        wrap.appendChild(box);
+        return;
+      }
+      var det = el('details', 'atbefore');
+      det.appendChild(el('summary', null, label + ' · ' + tfill_('atBeforeAsk', { start: atStartOf(d) })));
+      det.appendChild(el('div', 'atsub', tfill_('atBeforeSub', { start: atStartOf(d) })));
+      det.appendChild(atAsk(d, false, x, null, AT_WHY_BEFORE, 'atBeforeQ'));
+      box.appendChild(det);
+      wrap.appendChild(box);
+    });
+    return wrap;
+  }
+
   /* "14 min", "8 h 23 min" */
   function atDur(m) {
     m = Math.max(0, Math.round(m || 0));
@@ -1876,7 +1963,8 @@
       var how = a.place ? tfill_('atByPlace', { m: atMetres(a.dist) }) : '';
       if (a.ok && a.already) return show(a.late ? 'late' : 'good', tfill_('atAlready', { at: a.at }), saved);
       if (a.ok) {
-        return a.late ? show('late', tfill_('atLate', { at: a.at, m: atDur(a.minsLate) }), (how ? how + ' ' : '') + (saved || t('atLateWhy')))
+        return a.late ? show('late', tfill_('atLate', { at: a.at, m: atDur(a.minsLate), start: atStartWord(a.start) }),
+                             (how ? how + ' ' : '') + atFineSaid(a) + (saved || (a.told ? '' : t('atLateWhy'))))
                       : show('good', tfill_('atOnTime', { at: a.at }), (how ? how + ' ' : '') + saved);
       }
       if (w === 'holiday') return show('bad', tfill_('atHoliday', { name: lang === 'am' && a.nameAm ? a.nameAm : (a.name || '') }));
@@ -1987,6 +2075,8 @@
         else if (by[today] && by[today].scanAt) rows.push(atDay(today, by[today], true, nowMin));
       }
       wrap.appendChild(el('h2', 'eyebrow', atT('atTitle')));
+      /* the 7:45 rule: say it before the day starts (the office only) */
+      if (atKind === 'at' && today >= from) wrap.appendChild(atBeforeCard(p, by, today, nowMin));
       rows.forEach(function (r) { wrap.appendChild(r); });
       wrap.appendChild(atMonth(p, by, today, nowMin, from));
     }
@@ -2013,9 +2103,16 @@
       else if (holidayOn(d)) { st = t('atHolidayOff') + ' · ' + L(holidayOn(d)); cls = 'off'; }
       else if (atOffOn(d)) { st = (x && x.scanAt ? '✓ ' + x.hm + ' · ' : '') + t('atOffShort') + ' · ' + L(atOffOn(d)); cls = 'off'; }
       else if (x && x.scanAt && !x.late) { st = '✓ ' + x.hm; cls = 'good'; if (!test) n.on++; }
-      else if (x && x.scanAt) { st = '! ' + tfill_('atLateShortMine', { at: x.hm, m: atDur(x.minsLate) }); cls = 'late'; if (!test) n.late++; }
+      else if (x && x.scanAt) {
+        st = '! ' + tfill_('atLateShortMine', { at: x.hm, m: atDur(x.minsLate) });
+        /* the 7:45 rule: what it cost, or "said before" */
+        var told = atTold(d, x), fw = atFineWords(atFineOf(d, x), told);
+        if (fw) st += ' · ' + fw;
+        cls = told ? 'good' : 'late';
+        if (!test) { if (told) n.on++; else n.late++; }
+      }
       else if (d === today) {
-        if (nowMin <= AT_LATE && !(x && x.why)) { st = atT('atNotYetToday'); cls = 'none'; }
+        if (nowMin <= atRuleOf(d).lateAfter && !(x && x.why)) { st = atT('atNotYetToday'); cls = 'none'; }
         else { st = t('atNotYet'); cls = 'none'; }
       }
       else { st = '✕ ' + t('atMissed'); cls = 'missed'; n.missed++; }
@@ -2069,13 +2166,25 @@
       return box;
     }
     if (x && x.scanAt && x.late) {
-      box.className = 'ins at late';
-      box.appendChild(el('div', 'inst', label + ' · ' + tfill_('atLate', { at: x.hm, m: atDur(x.minsLate) })));
+      /* the 7:45 rule: said why before the day started — not late, no fine */
+      var told = atTold(day, x);
+      box.className = 'ins at ' + (told ? 'good' : 'late');
+      box.appendChild(el('div', 'inst', label + ' · ' + tfill_('atLate', { at: x.hm, m: atDur(x.minsLate), start: atStartOf(day) })));
+      var fw = atFineWords(atFineOf(day, x), told);
+      if (fw) box.appendChild(el('div', 'atsub atfine', fw));
       if (x.why) box.appendChild(el('div', 'atsub', t('atWhyIs') + ' ' + atWhyText(x.why, x.note)));
       else if (!noAsk) box.appendChild(atAsk(day, true, x));
       return box;
     }
-    if (isToday && nowMin <= AT_LATE && !(x && x.why)) {
+    /* today, a reason said before the day started: nothing more to ask — check in on arriving */
+    if (isToday && x && x.why && !x.scanAt && atTold(day, x)) {
+      box.className = 'ins at good';
+      box.appendChild(el('div', 'inst', label + ' · ' + tfill_('atBeforeSaid', { why: atWhyText(x.why, x.note) })));
+      box.appendChild(el('div', 'atsub', t('atBeforeOk')));
+      if (atKind === 'at') box.appendChild(atGo());
+      return box;
+    }
+    if (isToday && nowMin <= atRuleOf(day).lateAfter && !(x && x.why)) {
       box.appendChild(el('div', 'inst', label + ' · ' + atT('atScanHow')));
       if (atKind === 'at') box.appendChild(atGo());
       /* the WiFi without internet: mobile data, and the place is checked (23 Oct 2026) */
@@ -2111,7 +2220,7 @@
     return atT('atWhy_' + why) + (note ? ' — ' + note : '');
   }
   /* the reasons, a tap each; a few words for "Other" */
-  function atAsk(day, late, x, save) {
+  function atAsk(day, late, x, save, reasons, question) {
     var f = el('div', 'atask');
     var picks = el('div', 'atpicks');
     var chosen = null;
@@ -2124,7 +2233,7 @@
     go.type = 'button';
     go.disabled = true;
     function check() { go.disabled = !chosen || (chosen === 'other' && !note.value.trim()); }
-    (late ? AT_WHY_LATE : AT_WHY_NOSCAN).forEach(function (w) {
+    (reasons || (late ? AT_WHY_LATE : AT_WHY_NOSCAN)).forEach(function (w) {
       var b = el('button', 'mfpick', atT('atWhy_' + w));
       b.type = 'button';
       b.onclick = function () {
@@ -2145,7 +2254,7 @@
         toast(t('atSendFailed'));
       });
     };
-    f.appendChild(el('div', 'atq', t(late ? 'atWhyLate' : 'atWhyNoScan')));
+    f.appendChild(el('div', 'atq', question ? tfill_(question, { start: atStartOf(day) }) : t(late ? 'atWhyLate' : 'atWhyNoScan')));
     f.appendChild(picks);
     f.appendChild(note);
     var bar = el('div', 'insbox');

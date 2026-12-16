@@ -104,6 +104,25 @@ function prAbsentDays_(ledgers, waivers) {
   return out;
 }
 
+/* THE 7:45 RULE (the owner, 16 Dec 2026): checked in after 9:15 with no
+   reason written before 7:45 — "Half-day Salary Deduction". Taken as half
+   a day absent (gross ÷ 30 ÷ 2), cancellations out; a day already counted
+   whole is not taken twice. A line held (`pending`) is not taken. */
+var PR_HALF_RULE_ = 'office-late-halfday';
+function prHalfDays_(ledgers, waivers) {
+  var off = {};
+  (waivers || []).forEach(function (w) { off[w.day + '|' + w.report] = true; });
+  var out = {};
+  (ledgers || []).forEach(function (doc) {
+    (doc.ruleLines || []).forEach(function (l) {
+      if (l.rule !== PR_HALF_RULE_ || l.pending || off[doc.day + '|' + l.report]) return;
+      var days = out[l.person] || (out[l.person] = []);
+      if (days.indexOf(doc.day) === -1) days.push(doc.day);
+    });
+  });
+  return out;
+}
+
 /* What Selam entered for one person, as numbers (never below 0) */
 function prAdds_(x) {
   var out = {};
@@ -164,12 +183,15 @@ function prBuild_(o) {
     var p = payBy[s.id] || {};
     var bonuses = prR2_((p.bonuses || 0) - (p.bonusesCancelled || 0) + bonusIn);
     var fines = prR2_((p.reportFines || 0) + (p.otherFines || 0) - (p.finesCancelled || 0));
-    var absentOn = ((o.absent && o.absent[s.id]) || []).filter(function (d) {
-      return (!s.started || d >= s.started) && (!s.left || d <= s.left);
-    }).sort();
+    var inJob = function (d) { return (!s.started || d >= s.started) && (!s.left || d <= s.left); };
+    var absentOn = ((o.absent && o.absent[s.id]) || []).filter(inJob).sort();
+    /* half days (the 7:45 rule): not on a day already counted whole */
+    var halfOn = ((o.half && o.half[s.id]) || []).filter(function (d) { return inJob(d) && absentOn.indexOf(d) === -1; }).sort();
+    var absentDays = absentOn.length + halfOn.length / 2;
     var r = { id: s.id, name: s.name, role: s.role || '', noLetter: !!s.noLetter, payOnly: !!s.payOnly, startGuessed: !!s.startGuessed,
               account: s.account || '', pension: s.pension !== false, days: days,
-              absentDays: absentOn.length, absentOn: absentOn, fines: fines, carryIn: carryIn };
+              absentDays: absentDays, absentOn: absentOn.concat(halfOn).sort(), fines: fines, carryIn: carryIn };
+    if (halfOn.length) r.halfOn = halfOn;
     if (!(s.wage > 0)) {
       /* nothing to pay from, so nothing taken: the fines wait */
       r.noWage = true; r.gross = null; r.bonuses = bonuses; r.penalty = 0; r.net = null;
@@ -178,7 +200,7 @@ function prBuild_(o) {
       tot.noWage++;
     } else {
       r.gross = s.wage;
-      var l = prLine_({ gross: s.wage, days: days, absentDays: absentOn.length, bonuses: bonuses,
+      var l = prLine_({ gross: s.wage, days: days, absentDays: absentDays, bonuses: bonuses,
                         owed: carryIn + fines, pension: s.pension !== false, add: o.adds && o.adds[s.id] });
       Object.keys(l).forEach(function (k) { r[k] = l[k]; });
       tot.people++;
@@ -254,7 +276,8 @@ function payrollRun_(month, mode, dry, opt) {
   var b = prBuild_({
     month: month, staff: staff,
     pay: payOf_(ledgers, monthDoc, waivers, names),
-    absent: prAbsentDays_(ledgers, waivers), carry: carry, carryBonus: carryBonus, adds: prAddsOf_(month)
+    absent: prAbsentDays_(ledgers, waivers), half: prHalfDays_(ledgers, waivers),
+    carry: carry, carryBonus: carryBonus, adds: prAddsOf_(month)
   });
   var days = ledgers.map(function (l) { return l.day; }).sort();
   var doc = {

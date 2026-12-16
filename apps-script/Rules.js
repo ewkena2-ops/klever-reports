@@ -336,8 +336,10 @@ function ruleLine_(rule, hit, day, schedule) {
 function gate_(line, rule, day, schedule) {
   var start = prop_('LEDGER_START', '');
   var signedOn = rule.signed === false ? prop_('ASSEMBLER_TERMS_SIGNED', '') : '';
-  /* someone with no terms letter yet (`noLetter` on their entry in forms.js) */
-  var noLetter = ((schedule && schedule.people) || []).some(function (p) {
+  /* someone with no terms letter yet (`noLetter` on their entry in forms.js)
+     — except under a rule charged to everyone it names, letter or not (the
+     7:45 rule, the owner, 16 Dec 2026: "charge all from the start day") */
+  var noLetter = !rule.evenNoLetter && ((schedule && schedule.people) || []).some(function (p) {
     return p.id === line.person && p.noLetter;
   });
   var why = null;
@@ -1537,4 +1539,94 @@ EVAL_['elyas-order-penalties-per-assembler'] = { month: function (ctx) {
   }).filter(Boolean);
   return over.length ? [{ person: 'elyas', why: 'Assemblers with more than 2 penalties in ' + ctx.month + ': ' + over.join(', ') +
                           '. Elyas logs these himself, so a low count is also what not logging looks like.' }] : [];
+} };
+
+/* ---- Everyone at the office door: the 7:45 rule (the owner, 16 Dec 2026) ----
+
+   From Thu 17 Dec the office day starts at 7:45 with 5 minutes' grace
+   (js/forms.js ATTEND_START; Attend.js atRule_ / atFine_). Each morning's
+   close looks at the day's check-ins (/attend) and charges:
+     office-late-fine          7:51–8:15 50 · 8:16–8:45 100 · 8:46–9:15 200
+     office-late-halfday       after 9:15 — payroll takes half a day
+     office-late-three-in-week the third late day of the week (Mon–Sat)
+   A reason written on their page before 7:45 (Attend.js atToldBefore_) makes
+   the day not late at all. A day with no check-in is not charged here — it is
+   asked about on the person's page, as before. One read of the week's
+   check-ins (and its cancellations) serves all three: about 20 documents a
+   working day, at most ~130 on a Saturday. */
+function atWeek_(ctx) {
+  if (ctx._atWeek) return ctx._atWeek;
+  var day = ctx.day, mon = addDays_(day, -((dow_(day) + 6) % 7));
+  var docs = fsQuery_('attend', [['day', 'GREATER_THAN_OR_EQUAL', mon], ['day', 'LESS_THAN_OR_EQUAL', day]], 'day')
+    .filter(function (x) { return x.place !== 'factory'; });
+  var waived = {};
+  if (mon < day) {
+    fsQuery_('waivers', [['day', 'GREATER_THAN_OR_EQUAL', mon], ['day', 'LESS_THAN', day]], 'day')
+      .forEach(function (w) { waived[w.day + '|' + w.report] = true; });
+  }
+  return (ctx._atWeek = { mon: mon, docs: docs, waived: waived });
+}
+/* the people late at the office door on `d`: [{person, name, hm, mins, fine, told, why, note}] */
+function atLateOn_(ctx, d) {
+  var schedule = ctx.schedule, rule = atRule_(schedule, d);
+  if (!rule.fines || closed_(d) || atOff_(schedule, d)) return [];
+  var by = {};
+  atWeek_(ctx).docs.forEach(function (x) { if (x.day === d) by[x.person] = x; });
+  var out = [];
+  atPeople_(schedule).forEach(function (p) {
+    if ((p.from && p.from > d) || (p.left && p.left < d)) return;
+    var raw = by[p.id], x = atEffective_(raw);
+    if (!x || !x.scanAt) return;
+    var at = x.scanAt.getTime ? x.scanAt : new Date(x.scanAt);
+    if (isNaN(at.getTime())) return;
+    var mins = atMinutes_(at), fine = atFine_(schedule, d, mins);
+    if (!fine) return;
+    out.push({ person: p.id, name: p.en, hm: x.hm || atClock_(mins), mins: mins, fine: fine,
+               told: atToldBefore_(raw, schedule, d), why: raw.why || '', note: raw.note || '' });
+  });
+  return out;
+}
+var AT_WHY_EN_ = { visit: 'out on a visit first', sick: 'sick', leave: 'on leave / permission', forgot: 'came, forgot to scan',
+                   holiday: 'a holiday', transport: 'transport', other: 'other' };
+function atLateWhy_(x, d, rule) {
+  var said = x.why ? ' Reason written after 7:45: ' + (AT_WHY_EN_[x.why] || x.why) + (x.note ? ' — ' + x.note : '') +
+                     ' (not before the day started, so it does not excuse it; cancel the line if you accept it).' : '';
+  return 'Checked in at ' + x.hm + ' on ' + dayLabel_(d) + ' — ' + (x.mins - rule.start) + ' min after ' +
+         atClock_(rule.start).replace(/ AM$/, '') + '.' + said;
+}
+EVAL_['office-late-fine'] = { day: function (ctx) {
+  var rule = atRule_(ctx.schedule, ctx.day);
+  return atLateOn_(ctx, ctx.day).filter(function (x) { return !x.told && x.fine.birr; }).map(function (x) {
+    var band = x.fine.birr === 50 ? '7:51–8:15' : x.fine.birr === 100 ? '8:16–8:45' : '8:46–9:15';
+    return { person: x.person, name: x.name, amount: x.fine.birr,
+             why: atLateWhy_(x, ctx.day, rule) + ' ' + band + ': ' + x.fine.birr + ' Birr.' };
+  });
+} };
+EVAL_['office-late-halfday'] = { day: function (ctx) {
+  var rule = atRule_(ctx.schedule, ctx.day);
+  return atLateOn_(ctx, ctx.day).filter(function (x) { return !x.told && x.fine.half; }).map(function (x) {
+    return { person: x.person, name: x.name,
+             why: atLateWhy_(x, ctx.day, rule) + ' After 9:15 with no reason written before 7:45: half a day of salary (payroll).' };
+  });
+} };
+/* the third late day of the week — today's late are the ones who can reach it */
+EVAL_['office-late-three-in-week'] = { day: function (ctx) {
+  var today = atLateOn_(ctx, ctx.day).filter(function (x) { return !x.told; });
+  if (!today.length) return [];
+  var w = atWeek_(ctx), days = {};
+  for (var d = w.mon; d < ctx.day; d = addDays_(d, 1)) {
+    atLateOn_(ctx, d).forEach(function (x) {
+      if (x.told) return;
+      /* a late day the Chairman cancelled did not happen */
+      if (w.waived[d + '|office-late-fine|' + x.person] || w.waived[d + '|office-late-halfday|' + x.person]) return;
+      (days[x.person] || (days[x.person] = [])).push(x.hm + ' ' + dayLabel_(d).split(' ')[0]);
+    });
+  }
+  var month = Utilities.formatDate(new Date(ctx.day + 'T12:00:00' + ADDIS_), tz_(), 'MMMM yyyy');
+  return today.filter(function (x) { return (days[x.person] || []).length === 2; }).map(function (x) {
+    var list = days[x.person].concat([x.hm + ' ' + dayLabel_(ctx.day).split(' ')[0]]);
+    return { person: x.person, name: x.name,
+             why: 'Late 3 times this week (' + list.join(', ') + '): the tier bonus for ' + month +
+                  ' is lost. It is paid outside this system — this line tells whoever pays it.' };
+  });
 } };
